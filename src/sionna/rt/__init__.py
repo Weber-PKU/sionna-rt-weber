@@ -6,7 +6,7 @@
 
 # pylint: disable=wrong-import-position
 
-__version__ = "2.2.1"
+__version__ = "2.2.1+weber.1"
 
 import importlib
 
