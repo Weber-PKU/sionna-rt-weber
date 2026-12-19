@@ -1,0 +1,3 @@
+variant cuda_ad_mono_polarized
+valid_paths 104
+sionna-rt 2.2.1+weber.1 mitsuba 3.9.1 drjit 1.5.0

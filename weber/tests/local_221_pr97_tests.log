@@ -1,0 +1,275 @@
+
+========================================
+
+    Running tests on GPU if available
+
+========================================
+
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\Weber\.conda\envs\sionna_221\python.exe
+rootdir: W:\Backup\Code\LLM\eiw_mac\sionna_rt_weber
+configfile: pyproject.toml
+collecting ... collected 37 items / 29 deselected / 8 selected
+
+test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[120-166] FAILED [ 12%]
+test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[150-125] FAILED [ 25%]
+test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[150-260] FAILED [ 37%]
+test/unit/test_path_solver.py::test_wedge_diffraction_is_reciprocal[60-100] FAILED [ 50%]
+test/unit/test_path_solver.py::test_wedge_diffraction_is_reciprocal[30-240] PASSED [ 62%]
+test/unit/test_path_solver.py::test_wedge_diffraction_is_reciprocal[150-80] FAILED [ 75%]
+test/unit/test_path_solver.py::test_wedge_diffraction_reflection_boundary_sign[V] FAILED [ 87%]
+test/unit/test_path_solver.py::test_wedge_diffraction_reflection_boundary_sign[H] FAILED [100%]
+
+================================== FAILURES ===================================
+_________ test_wedge_diffraction_matches_kouyoumjian_pathak[120-166] __________
+
+phi_prime = 120, phi = 166
+
+    @pytest.mark.parametrize("phi_prime, phi", [(120, 166), (150, 125), (150, 260)])
+    def test_wedge_diffraction_matches_kouyoumjian_pathak(phi_prime, phi):
+        r"""Diffracted amplitude matches the KP PEC wedge coefficient.
+    
+        For a vertical edge and horizontal rays, the V polarization selects the
+        soft mode :math:`D_s` and the H polarization the hard mode
+        :math:`D_h`. With :math:`G = \lambda/(4\pi\sqrt{s s'(s+s')})`, the
+        amplitude of both modes must be :math:`G|D|`. The geometries have the
+        transmitter illuminating both faces, so that the reciprocity defect of
+        issue #84 does not mask the hard-mode defect of issue #85.
+        """
+        s_prime, s, n = 3.0, 4.0, 1.5
+        d_soft, d_hard = _kp_wedge(np.radians(phi_prime), np.radians(phi),
+                                   s_prime, s, n)
+        spreading = _WEDGE_LAM / (4 * np.pi * np.sqrt(s * s_prime * (s + s_prime)))
+    
+        for polarization, coefficient in (("V", d_soft), ("H", d_hard)):
+            a = _wedge_path_a(polarization, 2, _wedge_pos(phi_prime, s_prime),
+                              _wedge_pos(phi, s), (InteractionType.DIFFRACTION,))
+            assert a is not None
+            # ITU metal is not a perfect conductor, hence the 2% tolerance
+>           assert np.isclose(abs(a), spreading * abs(coefficient), rtol=0.02)
+E           assert np.False_
+E            +  where np.False_ = <function isclose at 0x000001D47F914EF0>(np.float32(3.0544026e-05), (np.float64(0.0004958061305887622) * np.float64(0.029343010391679025)), rtol=0.02)
+E            +    where <function isclose at 0x000001D47F914EF0> = np.isclose
+E            +    and   np.float32(3.0544026e-05) = abs(np.complex64(2.1646181e-05-2.1549486e-05j))
+E            +    and   np.float64(0.029343010391679025) = abs(np.complex128(0.020828323692623794-0.020668652375069582j))
+
+test\unit\test_path_solver.py:644: AssertionError
+_________ test_wedge_diffraction_matches_kouyoumjian_pathak[150-125] __________
+
+phi_prime = 150, phi = 125
+
+    @pytest.mark.parametrize("phi_prime, phi", [(120, 166), (150, 125), (150, 260)])
+    def test_wedge_diffraction_matches_kouyoumjian_pathak(phi_prime, phi):
+        r"""Diffracted amplitude matches the KP PEC wedge coefficient.
+    
+        For a vertical edge and horizontal rays, the V polarization selects the
+        soft mode :math:`D_s` and the H polarization the hard mode
+        :math:`D_h`. With :math:`G = \lambda/(4\pi\sqrt{s s'(s+s')})`, the
+        amplitude of both modes must be :math:`G|D|`. The geometries have the
+        transmitter illuminating both faces, so that the reciprocity defect of
+        issue #84 does not mask the hard-mode defect of issue #85.
+        """
+        s_prime, s, n = 3.0, 4.0, 1.5
+        d_soft, d_hard = _kp_wedge(np.radians(phi_prime), np.radians(phi),
+                                   s_prime, s, n)
+        spreading = _WEDGE_LAM / (4 * np.pi * np.sqrt(s * s_prime * (s + s_prime)))
+    
+        for polarization, coefficient in (("V", d_soft), ("H", d_hard)):
+            a = _wedge_path_a(polarization, 2, _wedge_pos(phi_prime, s_prime),
+                              _wedge_pos(phi, s), (InteractionType.DIFFRACTION,))
+            assert a is not None
+            # ITU metal is not a perfect conductor, hence the 2% tolerance
+>           assert np.isclose(abs(a), spreading * abs(coefficient), rtol=0.02)
+E           assert np.False_
+E            +  where np.False_ = <function isclose at 0x000001D47F914EF0>(np.float32(2.9302908e-05), (np.float64(0.0004958061305887622) * np.float64(0.029003755211301756)), rtol=0.02)
+E            +    where <function isclose at 0x000001D47F914EF0> = np.isclose
+E            +    and   np.float32(2.9302908e-05) = abs(np.complex64(2.0761088e-05-2.0679401e-05j))
+E            +    and   np.float64(0.029003755211301756) = abs(np.complex128(0.020577532079059175-0.020439740455602765j))
+
+test\unit\test_path_solver.py:644: AssertionError
+_________ test_wedge_diffraction_matches_kouyoumjian_pathak[150-260] __________
+
+phi_prime = 150, phi = 260
+
+    @pytest.mark.parametrize("phi_prime, phi", [(120, 166), (150, 125), (150, 260)])
+    def test_wedge_diffraction_matches_kouyoumjian_pathak(phi_prime, phi):
+        r"""Diffracted amplitude matches the KP PEC wedge coefficient.
+    
+        For a vertical edge and horizontal rays, the V polarization selects the
+        soft mode :math:`D_s` and the H polarization the hard mode
+        :math:`D_h`. With :math:`G = \lambda/(4\pi\sqrt{s s'(s+s')})`, the
+        amplitude of both modes must be :math:`G|D|`. The geometries have the
+        transmitter illuminating both faces, so that the reciprocity defect of
+        issue #84 does not mask the hard-mode defect of issue #85.
+        """
+        s_prime, s, n = 3.0, 4.0, 1.5
+        d_soft, d_hard = _kp_wedge(np.radians(phi_prime), np.radians(phi),
+                                   s_prime, s, n)
+        spreading = _WEDGE_LAM / (4 * np.pi * np.sqrt(s * s_prime * (s + s_prime)))
+    
+        for polarization, coefficient in (("V", d_soft), ("H", d_hard)):
+            a = _wedge_path_a(polarization, 2, _wedge_pos(phi_prime, s_prime),
+                              _wedge_pos(phi, s), (InteractionType.DIFFRACTION,))
+            assert a is not None
+            # ITU metal is not a perfect conductor, hence the 2% tolerance
+>           assert np.isclose(abs(a), spreading * abs(coefficient), rtol=0.02)
+E           assert np.False_
+E            +  where np.False_ = <function isclose at 0x000001D47F914EF0>(np.float32(5.665243e-06), (np.float64(0.0004958061305887622) * np.float64(0.06724148063935616)), rtol=0.02)
+E            +    where <function isclose at 0x000001D47F914EF0> = np.isclose
+E            +    and   np.float32(5.665243e-06) = abs(np.complex64(-4.0722384e-06+3.938509e-06j))
+E            +    and   np.float64(0.06724148063935616) = abs(np.complex128(-0.047846173493913124+0.04724574478789888j))
+
+test\unit\test_path_solver.py:644: AssertionError
+________________ test_wedge_diffraction_is_reciprocal[60-100] _________________
+
+phi_prime = 60, phi = 100
+
+    @pytest.mark.parametrize("phi_prime, phi", [(60, 100), (30, 240), (150, 80)])
+    def test_wedge_diffraction_is_reciprocal(phi_prime, phi):
+        """Diffracted amplitude is unchanged when TX and RX are swapped.
+    
+        The wedge coefficient of a perfectly conducting wedge is reciprocal.
+        The source-dependent ``R_n`` override removed with the fix of issue #84
+        broke this symmetry, by up to a factor 5.6 in amplitude.
+        """
+        s_prime, s = 3.0, 4.0
+        a_forward = _wedge_path_a("V", 2, _wedge_pos(phi_prime, s_prime),
+                                  _wedge_pos(phi, s),
+                                  (InteractionType.DIFFRACTION,))
+        a_reverse = _wedge_path_a("V", 2, _wedge_pos(phi, s),
+                                  _wedge_pos(phi_prime, s_prime),
+                                  (InteractionType.DIFFRACTION,))
+        assert a_forward is not None
+        assert a_reverse is not None
+>       assert np.isclose(abs(a_forward), abs(a_reverse), rtol=1e-3)
+E       assert np.False_
+E        +  where np.False_ = <function isclose at 0x000001D47F914EF0>(np.float32(6.0275604e-05), np.float32(4.3008942e-05), rtol=0.001)
+E        +    where <function isclose at 0x000001D47F914EF0> = np.isclose
+E        +    and   np.float32(6.0275604e-05) = abs(np.complex64(-4.4216853e-05+4.0963623e-05j))
+E        +    and   np.float32(4.3008942e-05) = abs(np.complex64(-3.1977863e-05+2.8760833e-05j))
+
+test\unit\test_path_solver.py:664: AssertionError
+________________ test_wedge_diffraction_is_reciprocal[150-80] _________________
+
+phi_prime = 150, phi = 80
+
+    @pytest.mark.parametrize("phi_prime, phi", [(60, 100), (30, 240), (150, 80)])
+    def test_wedge_diffraction_is_reciprocal(phi_prime, phi):
+        """Diffracted amplitude is unchanged when TX and RX are swapped.
+    
+        The wedge coefficient of a perfectly conducting wedge is reciprocal.
+        The source-dependent ``R_n`` override removed with the fix of issue #84
+        broke this symmetry, by up to a factor 5.6 in amplitude.
+        """
+        s_prime, s = 3.0, 4.0
+        a_forward = _wedge_path_a("V", 2, _wedge_pos(phi_prime, s_prime),
+                                  _wedge_pos(phi, s),
+                                  (InteractionType.DIFFRACTION,))
+        a_reverse = _wedge_path_a("V", 2, _wedge_pos(phi, s),
+                                  _wedge_pos(phi_prime, s_prime),
+                                  (InteractionType.DIFFRACTION,))
+        assert a_forward is not None
+        assert a_reverse is not None
+>       assert np.isclose(abs(a_forward), abs(a_reverse), rtol=1e-3)
+E       assert np.False_
+E        +  where np.False_ = <function isclose at 0x000001D47F914EF0>(np.float32(3.68267e-05), np.float32(6.617309e-06), rtol=0.001)
+E        +    where <function isclose at 0x000001D47F914EF0> = np.isclose
+E        +    and   np.float32(3.68267e-05) = abs(np.complex64(2.616697e-05-2.5913227e-05j))
+E        +    and   np.float32(6.617309e-06) = abs(np.complex64(4.7663343e-06-4.590298e-06j))
+
+test\unit\test_path_solver.py:664: AssertionError
+_____________ test_wedge_diffraction_reflection_boundary_sign[V] ______________
+
+polarization = 'V'
+
+    @pytest.mark.parametrize("polarization", ["V", "H"])
+    def test_wedge_diffraction_reflection_boundary_sign(polarization):
+        """Diffracted field cancels the reflected GO transition.
+    
+        Across a reflection boundary, the jump of the diffracted field divided
+        by the specular path of the solver must tend to +1, which cancels the
+        transition of the reflected geometrical-optics field. Before the fix of
+        issue #85 the limit had the opposite sign, leaving an uncancelled
+        transition of twice the reflected GO field. At the 0.5 deg offset used
+        here the expected value is about +0.93-0.06j.
+        """
+        s_prime, s = 3.0, 4.0
+        eps = 0.5
+        phi_prime, phi_boundary = 60, 120
+        tx_pos = _wedge_pos(phi_prime, s_prime)
+        rx_with_specular = _wedge_pos(phi_boundary - eps, s)
+        rx_without_specular = _wedge_pos(phi_boundary + eps, s)
+    
+        a_specular = _wedge_path_a(polarization, 1, tx_pos, rx_with_specular,
+                                   (InteractionType.SPECULAR,), los=True,
+                                   specular_reflection=True, diffraction=False)
+        a_diffracted_with = _wedge_path_a(polarization, 1, tx_pos,
+                                          rx_with_specular,
+                                          (InteractionType.DIFFRACTION,))
+        a_diffracted_without = _wedge_path_a(polarization, 1, tx_pos,
+                                             rx_without_specular,
+                                             (InteractionType.DIFFRACTION,))
+        assert a_specular is not None
+        assert a_diffracted_with is not None
+        assert a_diffracted_without is not None
+    
+        jump = (a_diffracted_without - a_diffracted_with) / a_specular
+>       assert jump.real > 0.5
+E       assert np.float32(-0.93254006) > 0.5
+E        +  where np.float32(-0.93254006) = np.complex64(-0.93254006+0.06063858j).real
+
+test\unit\test_path_solver.py:699: AssertionError
+_____________ test_wedge_diffraction_reflection_boundary_sign[H] ______________
+
+polarization = 'H'
+
+    @pytest.mark.parametrize("polarization", ["V", "H"])
+    def test_wedge_diffraction_reflection_boundary_sign(polarization):
+        """Diffracted field cancels the reflected GO transition.
+    
+        Across a reflection boundary, the jump of the diffracted field divided
+        by the specular path of the solver must tend to +1, which cancels the
+        transition of the reflected geometrical-optics field. Before the fix of
+        issue #85 the limit had the opposite sign, leaving an uncancelled
+        transition of twice the reflected GO field. At the 0.5 deg offset used
+        here the expected value is about +0.93-0.06j.
+        """
+        s_prime, s = 3.0, 4.0
+        eps = 0.5
+        phi_prime, phi_boundary = 60, 120
+        tx_pos = _wedge_pos(phi_prime, s_prime)
+        rx_with_specular = _wedge_pos(phi_boundary - eps, s)
+        rx_without_specular = _wedge_pos(phi_boundary + eps, s)
+    
+        a_specular = _wedge_path_a(polarization, 1, tx_pos, rx_with_specular,
+                                   (InteractionType.SPECULAR,), los=True,
+                                   specular_reflection=True, diffraction=False)
+        a_diffracted_with = _wedge_path_a(polarization, 1, tx_pos,
+                                          rx_with_specular,
+                                          (InteractionType.DIFFRACTION,))
+        a_diffracted_without = _wedge_path_a(polarization, 1, tx_pos,
+                                             rx_without_specular,
+                                             (InteractionType.DIFFRACTION,))
+        assert a_specular is not None
+        assert a_diffracted_with is not None
+        assert a_diffracted_without is not None
+    
+        jump = (a_diffracted_without - a_diffracted_with) / a_specular
+>       assert jump.real > 0.5
+E       assert np.float32(-0.9327276) > 0.5
+E        +  where np.float32(-0.9327276) = np.complex64(-0.9327276+0.060818985j).real
+
+test\unit\test_path_solver.py:699: AssertionError
+=========================== short test summary info ===========================
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[120-166]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[150-125]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_matches_kouyoumjian_pathak[150-260]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_is_reciprocal[60-100]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_is_reciprocal[150-80]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_reflection_boundary_sign[V]
+FAILED test/unit/test_path_solver.py::test_wedge_diffraction_reflection_boundary_sign[H]
+================= 7 failed, 1 passed, 29 deselected in 4.42s ==================
+
+real	0m5.118s
+user	0m0.015s
+sys	0m0.000s

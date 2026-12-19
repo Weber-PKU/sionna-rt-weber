@@ -55,7 +55,7 @@ python-dateutil==4.0.0
 pythreejs==2.4.2
 scipy==1.18.1
 setuptools==84.2.1
-sionna-rt @ file:///tmp/sionna_rt-2.2.1%2Bweber.1-py3-none-any.whl#sha256=e89c447bbee7de92586da565dcda7bcf181f478a35d72466a2cf740cc49012c9
+sionna-rt @ file:///tmp/sionna_rt-2.2.1%2Bweber.1-py3-none-any.whl#sha256=d8c74a552fbbad5980c1e7998b0173f4e963d0dc0a3da74201ab878997347f61
 stack-data==0.6.3
 sympy==1.14.0
 torch==2.9.1+cu126

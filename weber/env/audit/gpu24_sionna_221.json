@@ -1,0 +1,372 @@
+{
+ "python": "3.12.16",
+ "platform": "Linux-6.8.0-138-generic-x86_64-with-glibc2.35",
+ "packages": {
+  "sionna": null,
+  "sionna-rt": "2.2.1",
+  "mitsuba": "3.9.1",
+  "drjit": "1.5.0",
+  "torch": null,
+  "numpy": "2.5.5"
+ },
+ "mitsuba_variants": [
+  "scalar_rgb",
+  "scalar_spectral",
+  "scalar_spectral_polarized",
+  "llvm_ad_rgb",
+  "llvm_ad_mono",
+  "llvm_ad_mono_polarized",
+  "llvm_ad_spectral",
+  "llvm_ad_spectral_polarized",
+  "cuda_ad_rgb",
+  "cuda_ad_mono",
+  "cuda_ad_mono_polarized",
+  "cuda_ad_spectral",
+  "cuda_ad_spectral_polarized"
+ ],
+ "gpus": [
+  "0, NVIDIA GeForce RTX 4090, 580.178.04, 24564 MiB",
+  "1, NVIDIA GeForce RTX 4090, 580.178.04, 24564 MiB",
+  "2, NVIDIA GeForce RTX 4090, 580.178.04, 24564 MiB",
+  "3, NVIDIA GeForce RTX 4090, 580.178.04, 24564 MiB"
+ ],
+ "signatures": {
+  "PathSolver.__call__": "(self, scene: sionna.rt.scene.Scene, max_depth: int = 3, max_num_paths_per_src: int = 1000000, samples_per_src: int = 1000000, synthetic_array: bool = True, los: bool = True, specular_reflection: bool = True, diffuse_reflection: bool = False, refraction: bool = True, diffraction: bool = False, edge_diffraction: bool = False, diffraction_lit_region: bool = True, seed: int = 42) -> sionna.rt.path_solvers.paths.Paths",
+  "RadioMapSolver.__call__": "(self, scene: sionna.rt.scene.Scene, center: mitsuba.Point3f | None = None, orientation: mitsuba.Point3f | None = None, size: mitsuba.Point2f | None = None, cell_size: mitsuba.Point2f = [[10, 10]], measurement_surface: mitsuba.Shape | sionna.rt.scene_object.SceneObject | None = None, precoding_vec: Optional[Tuple[drjit.cuda.ad.TensorXf, drjit.cuda.ad.TensorXf]] = None, samples_per_tx: int = 1000000, max_depth: int = 3, los: bool = True, specular_reflection: bool = True, diffuse_reflection: bool = False, refraction: bool = True, diffraction: bool = False, edge_diffraction: bool = False, diffraction_lit_region: bool = True, seed: int = 42, rr_depth: int = -1, rr_prob: float = 0.95, stop_threshold: float | None = None, check_cells_area: bool = False, modified_scene: mitsuba.Scene | None = None) -> sionna.rt.radio_map_solvers.radio_map.RadioMap",
+  "Paths.cir": "(self, *, sampling_frequency: float = 1.0, num_time_steps: int = 1, normalize_delays: bool = True, reverse_direction: bool = False, out_type: Literal['drjit', 'jax', 'numpy', 'tf', 'torch'] = 'drjit')",
+  "Paths.cfr": "(self, frequencies: drjit.cuda.ad.Float, sampling_frequency: float = 1.0, num_time_steps: int = 1, normalize_delays: bool = True, normalize: bool = False, reverse_direction: bool = False, out_type: Literal['drjit', 'jax', 'numpy', 'tf', 'torch'] = 'drjit')",
+  "RadioMaterial.__init__": "(self, name: str | None = None, thickness: float | drjit.cuda.ad.Float | None = 0.1, relative_permittivity: float | drjit.cuda.ad.Float = 1.0, conductivity: float | drjit.cuda.ad.Float = 0.0, scattering_coefficient: float | drjit.cuda.ad.Float = 0.0, xpd_coefficient: float | drjit.cuda.ad.Float = 0.0, scattering_pattern: str = 'lambertian', frequency_update_callback: Optional[Callable[[drjit.cuda.ad.Float], Tuple[drjit.cuda.ad.Float, drjit.cuda.ad.Float]]] = None, color: Optional[Tuple[float, float, float]] = None, props: mitsuba.Properties | None = None, **kwargs)",
+  "ITURadioMaterial.__init__": "(self, name: str | None = None, itu_type: str | None = None, thickness: float | drjit.cuda.ad.Float | None = None, scattering_coefficient: float | drjit.cuda.ad.Float = 0.0, xpd_coefficient: float | drjit.cuda.ad.Float = 0.0, scattering_pattern: str = 'lambertian', color: Optional[Tuple[float, float, float]] = None, props: mitsuba.Properties | None = None, **kwargs)",
+  "PlanarArray.__init__": "(self, *, num_rows: int, num_cols: int, vertical_spacing: float = 0.5, horizontal_spacing: float = 0.5, pattern: str, **kwargs)",
+  "Transmitter.__init__": "(self, name: str, position: mitsuba.Point3f, orientation: mitsuba.Point3f | None = None, look_at: Union[mitsuba.Point3f, Self, NoneType] = None, velocity: mitsuba.Vector3f | None = None, power_dbm=44, color: Tuple[float, float, float] = (1.0, 0.0, 0.0), display_radius: float | None = None)",
+  "Receiver.__init__": "(self, name: str, position: mitsuba.Point3f, orientation: mitsuba.Point3f | None = None, look_at: Union[mitsuba.Point3f, Self, NoneType] = None, velocity: mitsuba.Vector3f | None = None, color: Tuple[float, float, float] = (0.4, 0.8, 0.4), display_radius: float | None = None)",
+  "load_scene": "(filename: 'str | None' = None, merge_shapes: 'bool' = True, merge_shapes_exclude_regex: 'str | None' = None, remove_duplicate_vertices: 'bool' = False) -> 'Scene'"
+ },
+ "absorber_material": true,
+ "scattering_patterns": [
+  "BackscatteringPattern",
+  "DirectivePattern",
+  "LambertianPattern"
+ ],
+ "itu_materials": {
+  "vacuum": {
+   "0.001-100.0 GHz": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "concrete": {
+   "1.0-100.0 GHz": [
+    5.24,
+    0.0,
+    0.0462,
+    0.7822
+   ],
+   "110.0-330.0 GHz": [
+    5.17,
+    0.0,
+    0.0145,
+    1.09
+   ]
+  },
+  "brick": {
+   "1.0-40.0 GHz": [
+    3.91,
+    0.0,
+    0.0238,
+    0.16
+   ],
+   "110.0-330.0 GHz": [
+    4.15,
+    0.0,
+    0.0006,
+    1.5712
+   ]
+  },
+  "plasterboard": {
+   "1.0-100.0 GHz": [
+    2.73,
+    0.0,
+    0.0085,
+    0.9395
+   ],
+   "110.0-330.0 GHz": [
+    2.56,
+    0.0,
+    0.0001,
+    1.7799
+   ],
+   "100.0-400.0 GHz": [
+    2.65,
+    0.0,
+    0.0002,
+    1.598
+   ]
+  },
+  "wood": {
+   "0.001-100.0 GHz": [
+    1.99,
+    0.0,
+    0.0047,
+    1.0718
+   ],
+   "110.0-330.0 GHz": [
+    1.82,
+    0.0,
+    0.004,
+    1.0761
+   ],
+   "100.0-400.0 GHz": [
+    2.1183,
+    0.0,
+    0.0055,
+    1.1113
+   ]
+  },
+  "glass": {
+   "0.1-100.0 GHz": [
+    6.31,
+    0.0,
+    0.0036,
+    1.3394
+   ],
+   "220.0-450.0 GHz": [
+    5.79,
+    0.0,
+    0.0004,
+    1.658
+   ],
+   "100.0-400.0 GHz": [
+    6.5767,
+    0.0,
+    0.0012,
+    1.4697
+   ]
+  },
+  "clear_acrylic": {
+   "110.0-330.0 GHz": [
+    2.58,
+    0.0,
+    0.0001,
+    1.6524
+   ]
+  },
+  "ceiling_board": {
+   "1.0-100.0 GHz": [
+    1.48,
+    0.0,
+    0.0011,
+    1.075
+   ],
+   "220.0-450.0 GHz": [
+    1.52,
+    0.0,
+    0.0029,
+    1.029
+   ],
+   "100.0-400.0 GHz": [
+    1.2567,
+    0.0,
+    0.00013,
+    1.454
+   ]
+  },
+  "chipboard": {
+   "1.0-100.0 GHz": [
+    2.58,
+    0.0,
+    0.0217,
+    0.78
+   ],
+   "100.0-200.0 GHz": [
+    2.16,
+    0.0,
+    0.0023,
+    1.359
+   ]
+  },
+  "plywood": {
+   "1.0-40.0 GHz": [
+    2.71,
+    0.0,
+    0.33,
+    0.0
+   ],
+   "110.0-330.0 GHz": [
+    1.94,
+    0.0,
+    0.0067,
+    0.9982
+   ],
+   "100.0-400.0 GHz": [
+    2.17,
+    0.0,
+    0.0063,
+    1.045
+   ]
+  },
+  "marble": {
+   "1.0-60.0 GHz": [
+    7.074,
+    0.0,
+    0.0055,
+    0.9262
+   ],
+   "110.0-330.0 GHz": [
+    7.94,
+    0.0,
+    0.0001,
+    1.733
+   ],
+   "100.0-400.0 GHz": [
+    8.62,
+    0.0,
+    0.0027,
+    1.15
+   ]
+  },
+  "floorboard": {
+   "50.0-100.0 GHz": [
+    3.66,
+    0.0,
+    0.0044,
+    1.3515
+   ],
+   "220.0-300.0 GHz": [
+    5.27,
+    0.0,
+    2.22e-17,
+    7.3413
+   ],
+   "300.0-400.0 GHz": [
+    5.27,
+    0.0,
+    0.0003,
+    2.0298
+   ],
+   "400.0-450.0 GHz": [
+    5.27,
+    0.0,
+    49.8726,
+    0.0
+   ],
+   "100.0-400.0 GHz": [
+    3.1575,
+    0.0,
+    0.001675,
+    1.32775
+   ]
+  },
+  "vinyl_tile": {
+   "1.0-40.0 GHz": [
+    3.62,
+    0.0,
+    0.0051,
+    0.8422
+   ]
+  },
+  "carpet_tile": {
+   "1.0-40.0 GHz": [
+    2.08,
+    0.0,
+    0.0009,
+    0.82
+   ]
+  },
+  "asphalt_concrete": {
+   "1.0-40.0 GHz": [
+    4.83,
+    0.0,
+    0.0108,
+    1.3969
+   ]
+  },
+  "metal": {
+   "1.0-100.0 GHz": [
+    1.0,
+    0.0,
+    10000000.0,
+    0.0
+   ]
+  },
+  "very_dry_ground": {
+   "1.0-10.0 GHz": [
+    3.0,
+    0.0,
+    0.00015,
+    2.52
+   ]
+  },
+  "medium_dry_ground": {
+   "1.0-10.0 GHz": [
+    15.0,
+    -0.1,
+    0.035,
+    1.63
+   ]
+  },
+  "wet_ground": {
+   "1.0-10.0 GHz": [
+    30.0,
+    -0.4,
+    0.15,
+    1.3
+   ]
+  }
+ },
+ "antenna_patterns": null,
+ "polarizations": null,
+ "polarization_models": null,
+ "default_polarization_model": null,
+ "planar_array_first_rows": [
+  [
+   0.0,
+   -0.14990000426769257,
+   0.06419999897480011
+  ],
+  [
+   0.0,
+   -0.14990000426769257,
+   0.021400000900030136
+  ],
+  [
+   0.0,
+   -0.14990000426769257,
+   -0.021400000900030136
+  ],
+  [
+   0.0,
+   -0.14990000426769257,
+   -0.06419999897480011
+  ],
+  [
+   0.0,
+   -0.1071000024676323,
+   0.06419999897480011
+  ]
+ ],
+ "panel_array_max_abs_diff_m": "unavailable: No module named 'sionna.phy'",
+ "planar_array_has_rotated_positions": false,
+ "internals": {
+  "PathSolver._candidate_generator": true,
+  "PathsBuffer.paths_counter": true,
+  "Paths._k_tx": true,
+  "Paths._k_rx": true,
+  "antenna_pattern_to_world_implicit": true,
+  "diffuse_gamma_nonlinear": true,
+  "cir_carrier_phase_uses_normalized_tau": true,
+  "MIN_SPEC_COUNT_SIZE": 1000000,
+  "DIFFRACTION_SAMPLING_PROBABILITY": 0.2
+ },
+ "source_sha256_16": {
+  "path_solver.py": "421c3926a2d9c8dc",
+  "paths.py": "4bd24008f3c585d9",
+  "sb_candidate_generator.py": "000990cff3b22a65",
+  "paths_buffer.py": "450ae7436205af1f",
+  "field_calculator.py": "8eb079049a4ecd76",
+  "radio_material.py": "418bb1fb4d229418",
+  "antenna_pattern.py": "d11150a67a354aeb"
+ }
+}
