@@ -18,7 +18,7 @@ Known limitation left by #97: for dielectric wedges both Fresnel coefficients ar
 
 Candidate next build: branch `weber/2.2.1-pr103` = this build + [PR #103](https://github.com/NVlabs/sionna-rt/pull/103) (`path_solvers/paths.py`; packing without path-count-dependent CUDA specialisation). Same channels (correlation ≥ 0.9985, path powers within 2.5e-4 dB), 6 % shorter EX1 run on gpu24 (475 against 505 s). Not tagged, no wheel.
 
-Not included (each could be a later build with its own check): PR #76 (collision-resolving candidate de-duplication; it also changes the hash-table constant that `campus_rt/rtlib/solver.py` sets), PR #103 (faster path packing), PR #77, #95, #98, #99, #102 (unused features).
+Not included (each could be a later build with its own check): PR #76 (collision-resolving candidate de-duplication; it also changes the hash-table constant that `campus_rt/rtlib/solver.py` sets), PR #77, #95, #98, #99, #102 (unused features).
 
 ## Requirements
 
@@ -26,7 +26,7 @@ mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1). drjit 1.5 needs an NVIDIA driv
 
 ## Environments
 
-`sionna_weber` (this wheel) and `sionna_221` (upstream 2.2.1 from PyPI, the control) on local Windows and gpu24, Python 3.12. The shared `eiwmac` envs are untouched (freezes before and after in `env/`).
+`sionna_weber` (this wheel) and `sionna_221` (upstream 2.2.1 from PyPI, the control) on local Windows and gpu24, Python 3.12, with pyyaml and torch (rtlib needs both; none in local sionna_221). The shared `eiwmac` envs are untouched (freezes before and after in `env/`).
 
 ## Validation
 
