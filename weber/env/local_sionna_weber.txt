@@ -37,6 +37,7 @@ pyparsing==3.3.4
 pytest==9.2.0
 python-dateutil==4.0.0
 pythreejs==2.4.2
+PyYAML==6.0.5
 scipy==1.18.1
 setuptools==78.1.0
 sionna-rt @ file:///W:/Backup/Code/LLM/eiw_mac/sionna_rt_weber/weber/dist/sionna_rt-2.2.1%2Bweber.1-py3-none-any.whl#sha256=d8c74a552fbbad5980c1e7998b0173f4e963d0dc0a3da74201ab878997347f61

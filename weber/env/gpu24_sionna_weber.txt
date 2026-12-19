@@ -53,6 +53,7 @@ pyparsing==3.3.4
 pytest==9.2.0
 python-dateutil==4.0.0
 pythreejs==2.4.2
+PyYAML==6.0.5
 scipy==1.18.1
 setuptools==84.2.1
 sionna-rt @ file:///tmp/sionna_rt-2.2.1%2Bweber.1-py3-none-any.whl#sha256=d8c74a552fbbad5980c1e7998b0173f4e963d0dc0a3da74201ab878997347f61
