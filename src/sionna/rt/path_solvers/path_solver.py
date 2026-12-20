@@ -7,12 +7,14 @@
 from numbers import Integral
 
 import drjit as dr
+import mitsuba as mi
 
 from .sb_candidate_generator import SBCandidateGenerator
 from .sb_deterministic import SBDeterministicCandidateGenerator
 from .image_method import ImageMethod
 from .field_calculator import FieldCalculator
 from .paths import Paths
+from .paths_buffer import PathsBuffer
 from sionna.rt import Scene
 
 
@@ -324,3 +326,209 @@ class PathSolver:
         )
 
         return paths
+
+    def evaluate_chains(
+        self,
+        scene: Scene,
+        src_indices,
+        tgt_indices,
+        types,
+        shapes,
+        primitives,
+        wedge_local_edges=None,
+        *,
+        synthetic_array: bool = True,
+        diffraction: bool = True,
+        edge_diffraction: bool = False,
+        diffraction_lit_region: bool = True,
+        strict_objects: bool = True,
+    ) -> Paths:
+        # pylint: disable=line-too-long
+        r"""
+        Evaluates given interaction chains on the current scene (weber.3)
+
+        No ray is launched and no hash table is used: every chain is solved
+        deterministically with the image method (images, diffraction point on
+        the edge, backtracking with occlusion tests) and the field calculator,
+        as the regular solver does for the candidates it finds. A chain names,
+        per depth, the interaction type, the object (``object_id`` of this
+        process) and the primitive; a diffraction also names the local edge of
+        its primitive. Positions, orientations and velocities of the devices
+        and objects are read from the scene as it is now, so the same chains
+        can be evaluated at successive snapshots of a moving scene.
+
+        Supported interactions: line of sight (all types none), specular
+        reflection, refraction and one diffraction per chain. Chains with
+        diffuse reflections are rejected.
+
+        :param scene: Scene, with its transmitters and receivers
+        :param src_indices: Source (transmitter) index of every chain, shape [N]
+        :param tgt_indices: Target (receiver) index of every chain, shape [N]
+        :param types: Interaction types, shape [N, D]; ``D`` is the maximum depth
+        :param shapes: Object ids (``SceneObject.object_id``), shape [N, D]
+        :param primitives: Primitive indices, shape [N, D]
+        :param wedge_local_edges: Local edge (0, 1, 2) of the diffraction
+            primitive, shape [N]; required if a chain diffracts
+        :param synthetic_array: As in :meth:`__call__`
+        :param diffraction: Must be `True` if a chain diffracts
+        :param edge_diffraction: Accept diffraction on free edges
+        :param diffraction_lit_region: As in :meth:`__call__`
+        :param strict_objects: Require every reflection and refraction to hit
+            the object it names (a reflection may slide onto a coplanar
+            triangle of the same object)
+
+        :return: Paths. ``paths.chain_index`` (numpy, per path of the internal
+            buffer, aligned with ``paths.buffer_rows()``) gives the input chain
+            of every valid path.
+        """
+        import numpy as np
+        from sionna.rt.constants import InteractionType, MIN_SEGMENT_LENGTH
+        from sionna.rt.utils import spawn_ray_to
+        from sionna.rt.utils.wedges import wedge_geometry
+
+        types = np.asarray(types, np.uint32)
+        if types.ndim != 2:
+            raise ValueError("`types` must have shape [N, D]")
+        n, max_depth = types.shape
+        shapes = np.asarray(shapes, np.uint32).reshape(n, max_depth)
+        primitives = np.asarray(primitives, np.uint32).reshape(n, max_depth)
+        src_indices = np.asarray(src_indices, np.uint32).reshape(n)
+        tgt_indices = np.asarray(tgt_indices, np.uint32).reshape(n)
+        if np.isin(types, [InteractionType.DIFFUSE]).any():
+            raise ValueError("diffuse reflections cannot be evaluated as chains")
+        is_diff = types == InteractionType.DIFFRACTION
+        if (is_diff.sum(1) > 1).any():
+            raise ValueError("at most one diffraction per chain")
+        any_diff = bool(is_diff.any())
+        if any_diff and not diffraction:
+            raise ValueError("chains diffract: set `diffraction=True`")
+        if any_diff and wedge_local_edges is None:
+            raise ValueError("`wedge_local_edges` is required for diffraction")
+        # The interactions of a chain must be contiguous from depth 1
+        nz = types != InteractionType.NONE
+        depth_n = nz.sum(1)
+        if (nz != (np.arange(max_depth)[None, :] < depth_n[:, None])).any():
+            raise ValueError("interactions must be contiguous from depth 1")
+
+        scene.all_set(radio_map=False)
+        src_positions, src_orientations, rel_ant_positions_tx, tx_velocities = (
+            scene.sources(synthetic_array, True)
+        )
+        tgt_positions, tgt_orientations, rel_ant_positions_rx, rx_velocities = (
+            scene.targets(synthetic_array, True)
+        )
+        src_antenna_patterns = scene.tx_array.antenna_pattern.patterns
+        tgt_antenna_patterns = scene.rx_array.antenna_pattern.patterns
+        dr.make_opaque(src_positions, tgt_positions, src_orientations, tgt_orientations)
+
+        buf = PathsBuffer(n, max_depth, diffraction)
+        if n == 0:
+            buf.discard_invalid()
+            paths = Paths(scene, src_positions, tgt_positions, tx_velocities,
+                          rx_velocities, synthetic_array, buf,
+                          rel_ant_positions_tx, rel_ant_positions_rx)
+            paths.chain_index = np.zeros(0, np.int64)
+            return paths
+
+        # pylint: disable=protected-access
+        dsz = buf.depth_dim_size
+        buf._src_indices = mi.UInt(src_indices)
+        buf._tgt_indices = mi.UInt(tgt_indices)
+        buf._interaction_types = mi.TensorXu(mi.UInt(types.ravel()), shape=(n, dsz))
+        buf._shapes = mi.TensorXu(mi.UInt(shapes.ravel()), shape=(n, dsz))
+        buf._primitives = mi.TensorXu(mi.UInt(primitives.ravel()), shape=(n, dsz))
+        buf._probs = mi.TensorXf(mi.Float(np.ones(n * dsz, np.float32)), shape=(n, dsz))
+
+        # Reflection planes: the image method reads a point of the plane from
+        # the vertex buffer; take a vertex of the named triangle as it is now
+        vx = np.zeros((n, dsz), np.float32)
+        vy = np.zeros((n, dsz), np.float32)
+        vz = np.zeros((n, dsz), np.float32)
+        for d in range(max_depth):
+            act_np = types[:, d] == InteractionType.SPECULAR
+            if not act_np.any():
+                continue
+            act = mi.Bool(act_np)
+            mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[:, d]))
+            prim = mi.UInt(primitives[:, d])
+            f = mesh.face_indices(prim, act)
+            v = mesh.vertex_position(f.x, act)
+            vx[:, d] = np.where(act_np, np.array(v.x), 0)
+            vy[:, d] = np.where(act_np, np.array(v.y), 0)
+            vz[:, d] = np.where(act_np, np.array(v.z), 0)
+        buf._vertices_x = mi.TensorXf(mi.Float(vx.ravel()), shape=(n, dsz))
+        buf._vertices_y = mi.TensorXf(mi.Float(vy.ravel()), shape=(n, dsz))
+        buf._vertices_z = mi.TensorXf(mi.Float(vz.ravel()), shape=(n, dsz))
+
+        candidate = np.ones(n, bool)
+        if diffraction:
+            row_diff = is_diff.any(1)
+            dd = np.where(row_diff, is_diff.argmax(1), 0)
+            ar = np.arange(n)
+            act = mi.Bool(row_diff)
+            mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[ar, dd]))
+            le = np.zeros(n, np.uint32) if wedge_local_edges is None else \
+                np.asarray(wedge_local_edges, np.int64).reshape(n)
+            if (row_diff & ((le < 0) | (le > 2))).any():
+                raise ValueError("`wedge_local_edges` must be 0, 1 or 2")
+            le = np.where(row_diff, le, 0).astype(np.uint32)
+            wedges = wedge_geometry(mesh, mi.UInt(primitives[ar, dd]), mi.UInt(le), act)
+            ok = np.array(wedges.length) > 0
+            if not edge_diffraction:
+                ok &= np.array(wedges.primn) != np.array(wedges.prim0)
+            candidate &= ~row_diff | ok
+            buf._diffracting_wedges = wedges
+
+        # Line of sight: tested directly, as the candidate generator does
+        los = depth_n == 0
+        if los.any():
+            act = mi.Bool(los)
+            o = dr.gather(mi.Point3f, src_positions, mi.UInt(src_indices), act)
+            t = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices), act)
+            valid = act & (dr.norm(t - o) > MIN_SEGMENT_LENGTH)
+            rays = spawn_ray_to(o, t)
+            valid &= ~scene.mi_scene.ray_test(rays, active=valid)
+            buf.valid = dr.select(valid, True, buf.valid)
+            buf.set_k_tx(rays.d, valid)
+            buf.set_k_rx(-rays.d, valid)
+        candidate &= ~los
+
+        buf = self._image_method(
+            scene=scene.mi_scene,
+            paths=buf,
+            src_positions=src_positions,
+            tgt_positions=tgt_positions,
+            diffraction=diffraction,
+            diffraction_lit_region=diffraction_lit_region,
+            candidates=mi.Bool(candidate),
+            strict_objects=strict_objects,
+            orient_wedges=diffraction,
+        )
+        buf.schedule()
+        dr.eval()
+        keep1 = np.nonzero(np.array(buf.valid))[0]
+        buf.discard_invalid()
+
+        buf = self._field_calculator(
+            wavelength=scene.wavelength,
+            paths=buf,
+            samples_per_src=1,
+            diffraction=diffraction,
+            src_positions=src_positions,
+            tgt_positions=tgt_positions,
+            src_orientations=src_orientations,
+            tgt_orientations=tgt_orientations,
+            src_antenna_patterns=src_antenna_patterns,
+            tgt_antenna_patterns=tgt_antenna_patterns,
+        )
+        buf.schedule()
+        dr.eval()
+        keep2 = np.nonzero(np.array(buf.valid))[0] if buf.buffer_size else np.zeros(0, np.int64)
+        buf.discard_invalid()
+
+        paths = Paths(scene, src_positions, tgt_positions, tx_velocities,
+                      rx_velocities, synthetic_array, buf,
+                      rel_ant_positions_tx, rel_ant_positions_rx)
+        paths.chain_index = keep1[keep2].astype(np.int64)
+        return paths
+

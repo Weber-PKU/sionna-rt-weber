@@ -319,6 +319,42 @@ class Paths:
             self._build_paths_components()
         return self._primitives
 
+    # weber.3: input chain of every buffer row, set by PathSolver.evaluate_chains
+    chain_index = None
+
+    def buffer_rows(self) -> dict:
+        r"""
+        Where every path of the internal buffer sits in the path tensors (weber.3)
+
+        Returns numpy arrays, one entry per buffer row: ``rx``, ``tx`` (device
+        indices) and ``path`` (index along the last dimension of the path
+        tensors such as :attr:`a` and :attr:`tau`, for synthetic arrays).
+        If the solver used diffraction, also the diffracting wedge of every row
+        as it was finally oriented: ``wedge_prim0``, ``wedge_primn`` and the
+        edge endpoints ``wedge_v0`` = ``o`` and ``wedge_v1`` = ``o + length e_hat``
+        (zero for rows without diffraction). The local edge of ``wedge_prim0``
+        follows from these endpoints. ``chain`` is added when the paths come
+        from :meth:`PathSolver.evaluate_chains`.
+        """
+        import numpy as np
+        pb = self._paths_buffer
+        if pb is None or pb.buffer_size == 0:
+            return {"rx": np.zeros(0, np.int64), "tx": np.zeros(0, np.int64),
+                    "path": np.zeros(0, np.int64)}
+        out = {"rx": np.array(self._rx_ind, np.int64), "tx": np.array(self._tx_ind, np.int64),
+               "path": np.array(self._path_ind, np.int64)}
+        w = pb.diffracting_wedges
+        if w is not None:
+            o = np.stack([np.array(w.o.x), np.array(w.o.y), np.array(w.o.z)], -1)
+            e = np.stack([np.array(w.e_hat.x), np.array(w.e_hat.y), np.array(w.e_hat.z)], -1)
+            out["wedge_prim0"] = np.array(w.prim0, np.int64)
+            out["wedge_primn"] = np.array(w.primn, np.int64)
+            out["wedge_v0"] = o
+            out["wedge_v1"] = o + np.array(w.length)[:, None] * e
+        if self.chain_index is not None:
+            out["chain"] = np.asarray(self.chain_index, np.int64)
+        return out
+
     @property
     def vertices(self):
         # pylint: disable=line-too-long

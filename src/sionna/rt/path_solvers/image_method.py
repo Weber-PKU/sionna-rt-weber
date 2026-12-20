@@ -80,7 +80,10 @@ class ImageMethod:
                  diffraction_lit_region: bool,
                  src_positions: mi.Point3f,
                  tgt_positions: mi.Point3f,
-                 src_boxes: SourceExclusionBoxes | None = None) -> PathsBuffer:
+                 src_boxes: SourceExclusionBoxes | None = None,
+                 candidates: mi.Bool | None = None,
+                 strict_objects: bool = False,
+                 orient_wedges: bool = False) -> PathsBuffer:
         r"""
         Executes the image method
 
@@ -95,6 +98,17 @@ class ImageMethod:
         their source, one per source. If :py:class:`None` (default), then these
         segments are tested for occlusion up to the positions of their source.
 
+        :param candidates: (weber.3, chain evaluation) If given, only the
+        paths flagged here are processed as candidates. Paths that are neither
+        valid nor flagged are left untouched (e.g. line-of-sight rows that
+        failed their own visibility test).
+        :param strict_objects: (weber.3, chain evaluation) If `True`, every
+        specular reflection and refraction must hit the object it names; a
+        reflection may still slide onto a coplanar triangle of that object.
+        :param orient_wedges: (weber.3, chain evaluation) If `True`, the
+        diffracting wedges are re-oriented so that the incident ray sees their
+        0-face, as the candidate generator does when it samples them.
+
         :return: Processed paths
         """
 
@@ -105,6 +119,8 @@ class ImageMethod:
         # Candidates are the paths not marked as valid during the candidates
         # generation process
         valid_candidate = ~paths.valid
+        if candidates is not None:
+            valid_candidate &= candidates
 
         # Gather the source and target of every path
         paths_sources, paths_targets\
@@ -137,12 +153,16 @@ class ImageMethod:
             valid_candidate = self._compute_diffraction_point_images(
                 diffraction_point, valid_candidate, paths)
 
+            if orient_wedges:
+                self._orient_wedges(paths, sf_source, valid_candidate)
+
         # Backtrack
         valid_candidate = self._backtrack(scene, paths, diffraction,
                                           diffraction_lit_region,
                                           paths_targets,
                                           sf_source, sf_start_depth,
-                                          valid_candidate, src_boxes)
+                                          valid_candidate, src_boxes,
+                                          strict_objects)
 
         ## ## ## ## ## ##
 
@@ -425,6 +445,40 @@ class ImageMethod:
 
         return valid_candidate
 
+    def _orient_wedges(self,
+                       paths: PathsBuffer,
+                       sf_source: mi.Point3f,
+                       valid_candidate: mi.Bool) -> None:
+        r"""
+        Orients the diffracting wedges toward the incident ray (weber.3)
+
+        Must run after ``_compute_diffraction_point_images()``: the vertex at
+        the diffraction depth then holds the diffraction point, and the vertex
+        one depth earlier the image of the source seen by the edge (or the
+        source of the path if the diffraction is the first interaction).
+        Flipped wedges also get their new 0-face as primitive, which the field
+        calculator reads.
+
+        :param paths: Candidate paths, updated in-place
+        :param sf_source: Positions of the sources of the specular suffixes
+        :param valid_candidate: Flags specifying candidates marked as valid
+        """
+
+        wedges = paths.diffracting_wedges
+        diff_depth = dr.zeros(mi.UInt, paths.buffer_size)
+        for d in range(1, paths.max_depth + 1):
+            t = paths.get_interaction_type(mi.UInt(d), valid_candidate)
+            diff_depth = dr.select(t == InteractionType.DIFFRACTION,
+                                   mi.UInt(d), diff_depth)
+        has = valid_candidate & (diff_depth > 0)
+        p = paths.get_vertex(diff_depth, has)
+        prev = paths.get_vertex(diff_depth - 1, has & (diff_depth > 1))
+        s_pre = dr.select(diff_depth > 1, prev, sf_source)
+        flip = has & (dr.dot(p - s_pre, wedges.n0) > 0)
+        wedges.swap_faces(flip)
+        paths.set_primitive(diff_depth, wedges.prim0, flip)
+        dr.schedule(wedges, paths.primitives)
+
     @dr.syntax
     def _backtrack(self,
                    mi_scene: mi.Scene,
@@ -435,7 +489,8 @@ class ImageMethod:
                    sf_source: mi.Point3f,
                    sf_start_depth: mi.UInt,
                    valid_candidate: mi.Bool,
-                   src_boxes: SourceExclusionBoxes | None = None) -> mi.Bool:
+                   src_boxes: SourceExclusionBoxes | None = None,
+                   strict_objects: bool = False) -> mi.Bool:
         r"""
         Traces backwards from the targets to the images of the sources
 
@@ -611,7 +666,13 @@ class ImageMethod:
                 | (dr.squared_norm(exp_img_img - new_img_img) < 1e-4)
             )
             # Refractions don't affect path geometry, so they are always valid
-            valid_inter &= valid_specular | refraction | should_not_intersect
+            if strict_objects:
+                # Chain evaluation: the hit must be on the named object
+                same_object = expected_shape == si_shape
+                valid_inter &= (valid_specular & same_object)\
+                    | (refraction & same_object) | should_not_intersect
+            else:
+                valid_inter &= valid_specular | refraction | should_not_intersect
 
             # Check the segment length is above a pre-defined threshold
             length = dr.select(should_not_intersect,
