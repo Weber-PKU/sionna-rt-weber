@@ -416,6 +416,8 @@ class PathSolver:
         if row_dfs.any() and (vertices is None or probs is None):
             raise ValueError("diffuse chains need `vertices` and `probs`")
         is_diff = types == InteractionType.DIFFRACTION
+        if (row_dfs & is_diff.any(1)).any():
+            raise ValueError("chains with both diffuse reflection and diffraction are not supported")
         if (is_diff.sum(1) > 1).any():
             raise ValueError("at most one diffraction per chain")
         any_diff = bool(is_diff.any())
@@ -552,7 +554,10 @@ class PathSolver:
                 after = np.where(ends_here[:, None], tpk, vv[:, min(d + 1, max_depth - 1)])
                 has_after = (d + 1 < last_dfs[k]) | ends_here
                 si_ = ((before - vv[:, d]) * nrm[:, d]).sum(1); so_ = ((after - vv[:, d]) * nrm[:, d]).sum(1)
-                free &= ~(act & has_after & (si_ * so_ <= 0))
+                refr = types[k, d] == InteractionType.REFRACTION
+                free &= ~(act & has_after & ~refr & (si_ * so_ <= 0))
+            sp_all = np.zeros((n, 3)); sp_all[k] = sp
+            nrm_all = np.zeros((n, max_depth, 3)); nrm_all[k] = nrm
             prev = sp
             for d in range(max_depth):
                 act = d < last_dfs[k]
@@ -599,7 +604,8 @@ class PathSolver:
                 ok_end = ends & free & ~hit & (ln > 2 * eps)
                 vrow = np.zeros(n, bool); vrow[k[ok_end]] = True
                 buf.valid = dr.select(mi.Bool(vrow), True, buf.valid)
-                krx = np.zeros((n, 3), np.float32); krx[k] = -dirv
+                true_dir = (tp - last) / np.maximum(np.linalg.norm(tp - last, axis=1), 1e-12)[:, None]
+                krx = np.zeros((n, 3), np.float32); krx[k] = -true_dir
                 buf.set_k_rx(mi.Vector3f(*[mi.Float(krx[:, i]) for i in range(3)]), mi.Bool(vrow))
                 candidate[k[ends]] = False
             candidate[k] &= free
@@ -621,6 +627,22 @@ class PathSolver:
         )
         buf.schedule()
         dr.eval()
+        if row_dfs.any():
+            k = np.nonzero(row_dfs & (depth_n > last_dfs))[0]          # diffuse chains with a specular suffix
+            if len(k):
+                vx_ = np.array(buf._vertices_x.array).reshape(n, dsz)
+                vy_ = np.array(buf._vertices_y.array).reshape(n, dsz)
+                vz_ = np.array(buf._vertices_z.array).reshape(n, dsz)
+                li = last_dfs[k] - 1
+                vd = np.stack([vx_[k, li], vy_[k, li], vz_[k, li]], -1)
+                vn = np.stack([vx_[k, li + 1], vy_[k, li + 1], vz_[k, li + 1]], -1)
+                vb = np.where((li > 0)[:, None], np.stack([vx_[k, np.maximum(li - 1, 0)], vy_[k, np.maximum(li - 1, 0)],
+                                                           vz_[k, np.maximum(li - 1, 0)]], -1), sp_all[k])
+                ns = nrm_all[k, li]
+                bad = (((vb - vd) * ns).sum(1) * ((vn - vd) * ns).sum(1)) <= 0
+                if bad.any():
+                    vrow = np.zeros(n, bool); vrow[k[bad]] = True
+                    buf.valid = dr.select(mi.Bool(vrow), False, buf.valid)
         keep1 = np.nonzero(np.array(buf.valid))[0]
         buf.discard_invalid()
 
