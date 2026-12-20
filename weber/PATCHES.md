@@ -1,6 +1,6 @@
-# sionna-rt 2.2.1+weber.1
+# sionna-rt 2.2.1+weber.2
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction. Branch `weber/2.2.1`, tag `v2.2.1-weber.1`; the wheel is built from the tag (`weber/dist/`, checksum in `SHA256SUMS`). Nothing here is pushed anywhere.
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Nothing here is pushed anywhere.
 
 ## Why
 
@@ -13,20 +13,23 @@ A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campu
 | [PR #97](https://github.com/NVlabs/sionna-rt/pull/97), issues #84, #85 | 26ee0b0 (5e5affd) | `radio_materials/radio_material.py`, `test/unit/test_path_solver.py` | The wedge diffraction matrix is assembled in the Kouyoumjian–Pathak form M = −[(d1 + d2) I − R_0 d4 − R_n d3]: restores the cancellation of the geometric-optics jump at the reflection boundary, the soft/hard assignment for perfect conductors, and removes the R_n = −I override for wide exterior angles that broke TX/RX reciprocity |
 | [PR #90](https://github.com/NVlabs/sionna-rt/pull/90), issue #89 | c9ca6de (2ea3a81) | `path_solvers/sb_candidate_generator.py`, `path_solvers/image_method.py` | Diffraction points are pushed out of the wedge along the bisector of its face normals and not offset again along a face normal, so rays spawned behind a wedge wider than 90 degrees no longer start inside the object |
 | version | 15aeaf9 | `pyproject.toml`, `src/sionna/rt/__init__.py`, `.gitignore` | `2.2.1+weber.1` (PEP 440 local label; `importlib.metadata.version("sionna-rt")` and every campus_rt run record it) |
+| [PR #103](https://github.com/NVlabs/sionna-rt/pull/103), issue #81 (weber.2) | d120c31 | `path_solvers/paths.py`, a new unit test | Path packing without path-count-dependent CUDA specialisation: fewer kernel compilations, 6 % shorter EX1 run on gpu24 (475 against 505 s), GPU peak back to 2.0.1's level; same channels (W9 against weber.1: correlation min 0.9999) |
+| version | a141263 | `pyproject.toml`, `src/sionna/rt/__init__.py` | `2.2.1+weber.2` (the first weber.2 tag, 885a1ed, stored CRLF line endings and was re-made; same content as the wheel) |
 
 Known limitation left by #97: for dielectric wedges both Fresnel coefficients are still evaluated at the incident ray's angle to each face (`|ki · n0|`, `|ki · nn|`), whereas Luebbers' heuristic evaluates R_n at the diffracted ray's angle; a second, smaller TX/RX asymmetry for lossy wedges.
-
-Candidate next build: branch `weber/2.2.1-pr103` = this build + [PR #103](https://github.com/NVlabs/sionna-rt/pull/103) (`path_solvers/paths.py`; packing without path-count-dependent CUDA specialisation). Same channels (correlation ≥ 0.9985, path powers within 2.5e-4 dB), 6 % shorter EX1 run on gpu24 (475 against 505 s). Not tagged, no wheel.
 
 Not included (each could be a later build with its own check): PR #76 (collision-resolving candidate de-duplication; it also changes the hash-table constant that `campus_rt/rtlib/solver.py` sets), PR #77, #95, #98, #99, #102 (unused features).
 
 ## Requirements
 
-mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1). drjit 1.5 needs an NVIDIA driver whose OptiX compiler implements the PTX intrinsic `copysign.f32`: driver 535.309 (sionna48) aborts at the first trace (`New backend is missing implementation for PTX intrinsic optix.ptx.copysign.f32`), for upstream 2.2.1 as well; drivers 580.178 (gpu24) and 610.88 (local Windows) work. gpu48 (570.133) was not used.
+mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1), and an NVIDIA driver of 535 or newer (drjit 1.5 needs the OptiX 8.0 interface; it refuses 560-565 itself).
+
+- **Driver 570 or newer: the official drjit wheel.** Measured on 570.133 (gpu48), 580.178 (gpu24), 580.196 (sionna48) and 610.88 (local Windows).
+- **Driver 535-559: the patched drjit-core** in `weber/drjit/` (copysign emitted as bit operations, same bits). The OptiX compiler of these drivers lacks the PTX instruction `copysign.f32`, so the official core aborts at the first trace (`New backend is missing implementation for PTX intrinsic optix.ptx.copysign.f32`; seen on sionna48 with 535.309 before its upgrade). The patched core matches the official one on 570 and 580 (wedge fields to −146 dB, W7 within run-to-run noise); on 535 itself it is untested, as no host keeps that driver.
 
 ## Environments
 
-`sionna_weber` (this wheel) and `sionna_221` (upstream 2.2.1 from PyPI, the control) on local Windows and gpu24, Python 3.12, with pyyaml and torch (rtlib needs both; none in local sionna_221). The shared `eiwmac` envs are untouched (freezes before and after in `env/`).
+`sionna_weber` (the weber.2 wheel since 2026-12-19) on local Windows, gpu24 and sionna48, and `sionna_221` (upstream 2.2.1 from PyPI, the control) on local Windows and gpu24; Python 3.12, with pyyaml and torch (rtlib needs both; none in local sionna_221). gpu48 has no env yet (a temporary one passed the checks and was removed). The shared `eiwmac` envs are untouched (freezes before and after in `env/`).
 
 ## Validation
 
