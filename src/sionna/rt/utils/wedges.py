@@ -209,7 +209,8 @@ def sample_wedge_diffraction_point(
         ki_world: mi.Vector3f,
         sample1: mi.Float,
         edge_diffraction: bool,
-        active: bool | mi.Bool =True
+        active: bool | mi.Bool =True,
+        canonical_faces: bool = False
     ) -> Tuple[mi.Bool, WedgeGeometry, mi.Point3f]:
     # pylint: disable=line-too-long
     r"""
@@ -274,12 +275,21 @@ def sample_wedge_diffraction_point(
 
     wedges = wedge_geometry(mesh, prim0, local_edge0, valid)
     wedges.swap_faces(dr.dot(ki_world, wedges.n0) > 0)
-    # weber.3: when the incident side sees both faces, label them canonically
+    # weber.3: when the previous vertex sees both faces, label them canonically
     # (lower primitive index as the 0-face). Otherwise the same edge sampled
     # from either face gave two paths, one per labelling, with the same field
-    # (campus_rt LESSONS 60), and both were kept.
-    both_lit = (dr.dot(ki_world, wedges.n0) < 0) & (dr.dot(ki_world, wedges.nn) < 0)
-    wedges.swap_faces(both_lit & (wedges.primn < wedges.prim0))
+    # (campus_rt LESSONS 60), and both were kept. Lit-ness is tested on the
+    # segment from the ray origin to the edge, not on the ray to the sampled
+    # triangle, which can see a face the edge segment does not (review_code3
+    # Sol); for a plane through the edge it does not depend on where along
+    # the edge the point is.
+    # Opt-in (PathSolver's candidate generator only; the caller must rebuild
+    # its local frame on the new 0-face, review_code3 Neon).
+    if canonical_faces:
+        k_e = ray_origin - diff_point
+        both_lit = (dr.dot(k_e, wedges.n0) > EPSILON_FLOAT)\
+            & (dr.dot(k_e, wedges.nn) > EPSILON_FLOAT)
+        wedges.swap_faces(both_lit & (wedges.primn < wedges.prim0))
 
     # Reject collapsed edges (zero length yields a placeholder e_hat)
     valid &= wedges.length > 0

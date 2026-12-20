@@ -653,6 +653,11 @@ class SBCandidateGenerator:
                 * mi.math.RayEpsilon
             si.p = dr.select(diffraction, diffr_point + diffr_offset*ne, si.p)
             si.prim_index = dr.select(diffraction, wedges.prim0, si.prim_index)
+            # weber.3: canonical labelling can make the 0-face differ from the
+            # hit face; the radio material reads the wedge in a frame whose
+            # normal is the 0-face (review_code3 Neon)
+            si.sh_frame.n = dr.select(diffraction, wedges.n0, si.sh_frame.n)
+            si.initialize_sh_frame()
 
             # Set `si.wi` to the direction of propagation of the incident wave in
             # the local frame
@@ -729,7 +734,8 @@ class SBCandidateGenerator:
                                                                          ki_world,
                                                                          sample2.x,
                                                                          edge_diffraction,
-                                                                         active)
+                                                                         active,
+                                                                         canonical_faces=True)
 
         # Only a predefined fixed ratio of valid wedges result in diffraction
         # interactions. The remaining paths with valid wedges are associated
