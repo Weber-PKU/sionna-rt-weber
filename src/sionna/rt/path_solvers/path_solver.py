@@ -336,7 +336,10 @@ class PathSolver:
         shapes,
         primitives,
         wedge_local_edges=None,
+        vertices=None,
+        probs=None,
         *,
+        samples_per_src: int = 1,
         synthetic_array: bool = True,
         diffraction: bool = True,
         edge_diffraction: bool = False,
@@ -358,8 +361,15 @@ class PathSolver:
         can be evaluated at successive snapshots of a moving scene.
 
         Supported interactions: line of sight (all types none), specular
-        reflection, refraction and one diffraction per chain. Chains with
-        diffuse reflections are rejected.
+        reflection, refraction, one diffraction per chain, and diffuse
+        reflections. A chain with diffuse reflections is a fixed scatterer
+        chain: its interaction points up to the last diffuse reflection are
+        given (``vertices``, world frame, as they are now), the segments
+        between them are tested for occlusion, the specular suffix after the
+        last diffuse reflection is solved with the image method, and the field
+        uses the sampling probabilities of the launch that found the chain
+        (``probs``) and its ``samples_per_src``, so that the chain keeps the
+        weight it had in that launch.
 
         :param scene: Scene, with its transmitters and receivers
         :param src_indices: Source (transmitter) index of every chain, shape [N]
@@ -376,6 +386,11 @@ class PathSolver:
         :param strict_objects: Require every reflection and refraction to hit
             the object it names (a reflection may slide onto a coplanar
             triangle of the same object)
+        :param vertices: Interaction points [N, D, 3] (world frame); used for
+            the depths up to the last diffuse reflection of diffuse chains
+        :param probs: Sampling probabilities [N, D] of the launch that found
+            each chain; used for diffuse chains
+        :param samples_per_src: ``samples_per_src`` of that launch
 
         :return: Paths. ``paths.chain_index`` (numpy, per path of the internal
             buffer, aligned with ``paths.buffer_rows()``) gives the input chain
@@ -394,8 +409,12 @@ class PathSolver:
         primitives = np.asarray(primitives, np.uint32).reshape(n, max_depth)
         src_indices = np.asarray(src_indices, np.uint32).reshape(n)
         tgt_indices = np.asarray(tgt_indices, np.uint32).reshape(n)
-        if np.isin(types, [InteractionType.DIFFUSE]).any():
-            raise ValueError("diffuse reflections cannot be evaluated as chains")
+        is_dfs = types == InteractionType.DIFFUSE
+        row_dfs = is_dfs.any(1)
+        # depth (1-based) of the last diffuse reflection, 0 if none
+        last_dfs = np.where(row_dfs, types.shape[1] - np.argmax(is_dfs[:, ::-1], 1), 0)
+        if row_dfs.any() and (vertices is None or probs is None):
+            raise ValueError("diffuse chains need `vertices` and `probs`")
         is_diff = types == InteractionType.DIFFRACTION
         if (is_diff.sum(1) > 1).any():
             raise ValueError("at most one diffraction per chain")
@@ -437,7 +456,10 @@ class PathSolver:
         buf._interaction_types = mi.TensorXu(mi.UInt(types.ravel()), shape=(n, dsz))
         buf._shapes = mi.TensorXu(mi.UInt(shapes.ravel()), shape=(n, dsz))
         buf._primitives = mi.TensorXu(mi.UInt(primitives.ravel()), shape=(n, dsz))
-        buf._probs = mi.TensorXf(mi.Float(np.ones(n * dsz, np.float32)), shape=(n, dsz))
+        pr_np = np.ones((n, dsz), np.float32)
+        if probs is not None:
+            pr_np = np.where(row_dfs[:, None], np.asarray(probs, np.float32).reshape(n, dsz), 1.0).astype(np.float32)
+        buf._probs = mi.TensorXf(mi.Float(pr_np.ravel()), shape=(n, dsz))
 
         # Reflection planes: the image method reads a point of the plane from
         # the vertex buffer; take a vertex of the named triangle as it is now
@@ -456,6 +478,11 @@ class PathSolver:
             vx[:, d] = np.where(act_np, np.array(v.x), 0)
             vy[:, d] = np.where(act_np, np.array(v.y), 0)
             vz[:, d] = np.where(act_np, np.array(v.z), 0)
+        if row_dfs.any():
+            # fixed points of diffuse chains, up to (and including) the last diffuse reflection
+            vv = np.asarray(vertices, np.float32).reshape(n, max_depth, 3)
+            pre = (np.arange(max_depth)[None, :] < last_dfs[:, None])
+            vx = np.where(pre, vv[..., 0], vx); vy = np.where(pre, vv[..., 1], vy); vz = np.where(pre, vv[..., 2], vz)
         buf._vertices_x = mi.TensorXf(mi.Float(vx.ravel()), shape=(n, dsz))
         buf._vertices_y = mi.TensorXf(mi.Float(vy.ravel()), shape=(n, dsz))
         buf._vertices_z = mi.TensorXf(mi.Float(vz.ravel()), shape=(n, dsz))
@@ -493,6 +520,94 @@ class PathSolver:
             buf.set_k_rx(-rays.d, valid)
         candidate &= ~los
 
+        if row_dfs.any():
+            # Diffuse chains: the segments from the source up to the last
+            # diffuse point must be free (the image method checks only the
+            # suffix after it); the departure direction is that of the first
+            # segment
+            k = np.nonzero(row_dfs)[0]
+            sp = dr.gather(mi.Point3f, src_positions, mi.UInt(src_indices[k]))
+            sp = np.stack([np.array(sp.x), np.array(sp.y), np.array(sp.z)], -1).astype(np.float64)
+            vv = np.asarray(vertices, np.float64).reshape(n, max_depth, 3)[k]
+            free = np.ones(len(k), bool)
+            # Every fixed interaction (up to the last diffuse reflection) must
+            # be entered and left on the same side of its surface; segments
+            # start from a point pushed off the surface along its normal
+            nrm = np.zeros((len(k), max_depth, 3))
+            for d in range(max_depth):
+                act_np = d < last_dfs[k]
+                if not act_np.any():
+                    break
+                mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[k, d]))
+                nn_ = mesh.face_normal(mi.UInt(primitives[k, d]), mi.Bool(act_np))
+                nrm[:, d] = np.stack([np.array(nn_.x), np.array(nn_.y), np.array(nn_.z)], -1)
+            tpk = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices[k]))
+            tpk = np.stack([np.array(tpk.x), np.array(tpk.y), np.array(tpk.z)], -1).astype(np.float64)
+            for d in range(max_depth):
+                act = d < last_dfs[k]
+                if not act.any():
+                    break
+                before = sp if d == 0 else vv[:, d - 1]
+                ends_here = (d + 1 == last_dfs[k]) & (depth_n[k] == last_dfs[k])
+                after = np.where(ends_here[:, None], tpk, vv[:, min(d + 1, max_depth - 1)])
+                has_after = (d + 1 < last_dfs[k]) | ends_here
+                si_ = ((before - vv[:, d]) * nrm[:, d]).sum(1); so_ = ((after - vv[:, d]) * nrm[:, d]).sum(1)
+                free &= ~(act & has_after & (si_ * so_ <= 0))
+            prev = sp
+            for d in range(max_depth):
+                act = d < last_dfs[k]
+                if not act.any():
+                    break
+                nxt = vv[:, d]
+                seg = nxt - prev
+                ln = np.linalg.norm(seg, axis=1)
+                dirv = seg / np.maximum(ln, 1e-12)[:, None]
+                eps = 1e-3
+                if d == 0:
+                    o = prev + dirv * eps
+                else:
+                    nd = nrm[:, d - 1] * np.sign(((nxt - prev) * nrm[:, d - 1]).sum(1, keepdims=True) + 1e-30)
+                    o = prev + nd * eps
+                    seg = nxt - o; ln = np.linalg.norm(seg, axis=1); dirv = seg / np.maximum(ln, 1e-12)[:, None]
+                ray = mi.Ray3f(mi.Point3f(*[mi.Float(o[:, i].astype(np.float32)) for i in range(3)]),
+                               mi.Vector3f(*[mi.Float(dirv[:, i].astype(np.float32)) for i in range(3)]))
+                ray.maxt = mi.Float(np.maximum(ln - 2 * eps, 0).astype(np.float32))
+                hit = np.array(scene.mi_scene.ray_test(ray, active=mi.Bool(act & (ln > 2 * eps))))
+                free &= ~(act & hit)
+                free &= ~(act & (ln <= 2 * eps))
+                prev = np.where(act[:, None], nxt, prev)
+            # A chain that ends with its diffuse reflection is connected to
+            # the target directly, as the candidate generator does: test the
+            # last segment here and keep the row out of the image method
+            ends = types[k, np.maximum(depth_n[k] - 1, 0)] == InteractionType.DIFFUSE
+            if ends.any():
+                tp = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices[k]))
+                tp = np.stack([np.array(tp.x), np.array(tp.y), np.array(tp.z)], -1).astype(np.float64)
+                li = np.maximum(last_dfs[k] - 1, 0)
+                last = vv[np.arange(len(k)), li]
+                nl = nrm[np.arange(len(k)), li]
+                nl = nl * np.sign(((tp - last) * nl).sum(1, keepdims=True) + 1e-30)
+                eps = 1e-3
+                o = last + nl * eps
+                seg = tp - o
+                ln = np.linalg.norm(seg, axis=1)
+                dirv = seg / np.maximum(ln, 1e-12)[:, None]
+                ray = mi.Ray3f(mi.Point3f(*[mi.Float(o[:, i].astype(np.float32)) for i in range(3)]),
+                               mi.Vector3f(*[mi.Float(dirv[:, i].astype(np.float32)) for i in range(3)]))
+                ray.maxt = mi.Float(np.maximum(ln - 2 * eps, 0).astype(np.float32))
+                hit = np.array(scene.mi_scene.ray_test(ray, active=mi.Bool(ends & (ln > 2 * eps))))
+                ok_end = ends & free & ~hit & (ln > 2 * eps)
+                vrow = np.zeros(n, bool); vrow[k[ok_end]] = True
+                buf.valid = dr.select(mi.Bool(vrow), True, buf.valid)
+                krx = np.zeros((n, 3), np.float32); krx[k] = -dirv
+                buf.set_k_rx(mi.Vector3f(*[mi.Float(krx[:, i]) for i in range(3)]), mi.Bool(vrow))
+                candidate[k[ends]] = False
+            candidate[k] &= free
+            k0 = vv[:, 0] - sp
+            k0 = k0 / np.maximum(np.linalg.norm(k0, axis=1), 1e-12)[:, None]
+            ktx = np.zeros((n, 3), np.float32); ktx[k] = k0
+            buf.set_k_tx(mi.Vector3f(*[mi.Float(ktx[:, i]) for i in range(3)]), mi.Bool(row_dfs))
+
         buf = self._image_method(
             scene=scene.mi_scene,
             paths=buf,
@@ -512,7 +627,7 @@ class PathSolver:
         buf = self._field_calculator(
             wavelength=scene.wavelength,
             paths=buf,
-            samples_per_src=1,
+            samples_per_src=samples_per_src,
             diffraction=diffraction,
             src_positions=src_positions,
             tgt_positions=tgt_positions,

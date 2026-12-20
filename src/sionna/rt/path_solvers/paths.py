@@ -333,8 +333,10 @@ class Paths:
         as it was finally oriented: ``wedge_prim0``, ``wedge_primn`` and the
         edge endpoints ``wedge_v0`` = ``o`` and ``wedge_v1`` = ``o + length e_hat``
         (zero for rows without diffraction). The local edge of ``wedge_prim0``
-        follows from these endpoints. ``chain`` is added when the paths come
-        from :meth:`PathSolver.evaluate_chains`.
+        follows from these endpoints. ``probs`` [rows, depth]: the sampling
+        probability of every interaction (needed to evaluate diffuse chains
+        again). ``chain`` is added when the paths come from
+        :meth:`PathSolver.evaluate_chains`.
         """
         import numpy as np
         pb = self._paths_buffer
@@ -343,6 +345,7 @@ class Paths:
                     "path": np.zeros(0, np.int64)}
         out = {"rx": np.array(self._rx_ind, np.int64), "tx": np.array(self._tx_ind, np.int64),
                "path": np.array(self._path_ind, np.int64)}
+        out["probs"] = np.array(pb.probs.array).reshape(pb.buffer_size, pb.depth_dim_size)
         w = pb.diffracting_wedges
         if w is not None:
             o = np.stack([np.array(w.o.x), np.array(w.o.y), np.array(w.o.z)], -1)
