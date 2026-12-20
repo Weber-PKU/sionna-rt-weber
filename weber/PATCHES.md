@@ -34,3 +34,11 @@ mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1), and an NVIDIA driver of 535 or
 ## Validation
 
 Recorded in `campus_rt/results/sionna_weber/` (canonical diffraction, transmission and absorber checks, trunk facets, scene comparison against 2.0.1, cost, convergence). Summary in that folder's README.
+
+## weber.3 (test build, not production)
+
+Branch `weber/2.2.1-track` (worktree `eiw_mac/sionna_rt_weber_track`), commit 5b7a56f on top of tag `v2.2.1-weber.2`; not tagged yet. It adds path tracking for the campus snapshot world (campus_rt `PATH_TRACKING.md`):
+- `PathSolver.evaluate_chains`: solves given interaction chains (types, objects, primitives, local edge of a diffraction) on the current scene with the image method and the field calculator, without rays or hash tables; line of sight tested directly, reflection planes from the current triangles, wedges rebuilt and turned toward the incident ray, invalid chains dropped before the field calculator, input chain of every output path returned;
+- `ImageMethod`: opt-in `candidates`, `strict_objects`, `orient_wedges` (defaults keep the weber.2 code path);
+- `Paths.buffer_rows`: path slot and oriented diffracting wedge of every buffer row.
+Wheel (built from the working tree, version `2.2.1+weber.3`) installed only in the sionna48 venv `~/venvs/sionna_weber3`, layered on the `sionna_weber` conda env (whose weber.2 stays); a full env clone failed (conda terms-of-service prompt, 4.8 GB free disk). Checks: campus_rt `results/campus_pku/v04/world_sim/path_tracking/RESULTS.md`, LESSONS 56-61; code reviews by Sol and Neon in the same folder. Known: strict object checks reject valid refraction chains where faces coincide; Sionna returns some diffraction paths twice with different coefficients (one per face labelling), still open.
