@@ -274,6 +274,12 @@ def sample_wedge_diffraction_point(
 
     wedges = wedge_geometry(mesh, prim0, local_edge0, valid)
     wedges.swap_faces(dr.dot(ki_world, wedges.n0) > 0)
+    # weber.3: when the incident side sees both faces, label them canonically
+    # (lower primitive index as the 0-face). Otherwise the same edge sampled
+    # from either face gave two paths, one per labelling, with the same field
+    # (campus_rt LESSONS 60), and both were kept.
+    both_lit = (dr.dot(ki_world, wedges.n0) < 0) & (dr.dot(ki_world, wedges.nn) < 0)
+    wedges.swap_faces(both_lit & (wedges.primn < wedges.prim0))
 
     # Reject collapsed edges (zero length yields a placeholder e_hat)
     valid &= wedges.length > 0
