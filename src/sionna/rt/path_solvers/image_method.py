@@ -476,6 +476,13 @@ class ImageMethod:
         s_pre = dr.select(diff_depth > 1, prev, sf_source)
         flip = has & (dr.dot(p - s_pre, wedges.n0) > 0)
         wedges.swap_faces(flip)
+        # Same canonical labelling as the candidate generator when the
+        # incident side sees both faces (lower primitive index as 0-face)
+        both_lit = has & (dr.dot(p - s_pre, wedges.n0) < 0)\
+            & (dr.dot(p - s_pre, wedges.nn) < 0)
+        flip2 = both_lit & (wedges.primn < wedges.prim0)
+        wedges.swap_faces(flip2)
+        flip = flip ^ flip2
         paths.set_primitive(diff_depth, wedges.prim0, flip)
         dr.schedule(wedges, paths.primitives)
 
