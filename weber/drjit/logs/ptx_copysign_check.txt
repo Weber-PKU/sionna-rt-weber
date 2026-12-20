@@ -1,0 +1,4 @@
+patched: rc=0 valid_paths 104; PTX instr copysign.f32/f64 = 0; bitwise and.b32 0x7fffffff = 33; kernel .entry = 35; log lines = 133729
+unpatched: rc=0 valid_paths 104; PTX instr copysign.f32/f64 = 33; bitwise and.b32 0x7fffffff = 0; kernel .entry = 35; log lines = 133630
+official: rc=0 valid_paths 104; PTX instr copysign.f32/f64 = 33; bitwise and.b32 0x7fffffff = 0; kernel .entry = 35; log lines = 133630
+final backward-compatible build (build2) cores and the official 1.5.0 core, swapped into env sionna_weber_dc; command: python -s -c 'import drjit as dr; dr.set_log_level(dr.LogLevel.Trace); exec(open(smoke.py).read())' (/tmp/ptx2.sh); smoke = simple_street_canyon, max_depth=3, diffraction on

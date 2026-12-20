@@ -1,6 +1,6 @@
 # drjit-core patch for NVIDIA driver 535 (sionna48)
 
-**Status:** written 2026-12-19, not yet built or tested.
+**Status:** built and tested 2026-12-19, see `RESULTS.md`. Finding: the official drjit 1.5.0 core also runs on driver 570 and 580, so the patch is only needed for driver 535 (no host keeps it now); the patched core is carried as a backward-compatible build (glibc 2.17).
 
 ## Why
 
