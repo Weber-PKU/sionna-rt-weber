@@ -1,6 +1,6 @@
 # sionna-rt 2.2.1+weber.2
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Since 2026-12-20 the branches and tags are on GitHub in the private repository `Weber-PKU/sionna-rt-weber`, with one GitHub release per build (wheel and bundle); the bundles are built in `release/` (not in git).
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Since 2026-12-20 the branches and tags are on GitHub in the repository `Weber-PKU/sionna-rt-weber`, public since 2026-12-20; only the latest build has a GitHub release (wheel and bundle), older wheels stay in `weber/dist/`; the bundles are built in `release/` (not in git).
 
 ## Why
 

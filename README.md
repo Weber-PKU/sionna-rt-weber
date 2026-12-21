@@ -14,11 +14,13 @@ A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray
 
 ## Builds
 
-| Tag | What it is | Wheel |
-|---|---|---|
-| [`v2.2.1-weber.3`](../../releases/tag/v2.2.1-weber.3) | weber.2 + path tracking (latest) | in the release |
-| [`v2.2.1-weber.2`](../../releases/tag/v2.2.1-weber.2) | 2.2.1 + PRs #97, #90, #103 | in the release |
-| [`v2.2.1-weber.1`](../../releases/tag/v2.2.1-weber.1) | 2.2.1 + PRs #97, #90 | in the release |
+| Tag | What it is |
+|---|---|
+| [`v2.2.1-weber.3`](../../releases/tag/v2.2.1-weber.3) | weber.2 + path tracking (latest; wheel and bundle in the release) |
+| `v2.2.1-weber.2` | 2.2.1 + PRs #97, #90, #103 |
+| `v2.2.1-weber.1` | 2.2.1 + PRs #97, #90 |
+
+Only the latest build has a release. Older builds can be built from their tags: `pip wheel --no-deps .` in a checkout of the tag.
 
 Install into its own environment. It needs Python 3.12, mitsuba 3.9.1, drjit 1.5.0 and an NVIDIA driver of 570 or newer; driver 535–559 works with the patched drjit core in the release bundle.
 
