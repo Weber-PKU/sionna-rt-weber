@@ -18,7 +18,7 @@ python -s $RTFLOW/tools/audit_env.py                  # versions of sionna-rt, m
 
 The tools are scripts. They put `rtflow/` on their import path and read site files relative to the site folder, which they find by its `.rtsite` marker (or `RT_SITE_ROOT`); see [`rtlib/paths.py`](rtlib/paths.py). Their own data travels with them: the material library in `radio_materials/` and the docs in `docs/`. A site holds only what is unique to a place: the scene, layouts, worlds, job files, runs and results.
 
-To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.1.0 goes with this version of rtflow). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
+To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.2.0 goes with this version of rtflow). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
 
 Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Python 3.12, sionna-rt 2.2.1+weber.3, mitsuba 3.9.1, drjit 1.5.0), plus numpy, pyyaml and torch. A GPU is needed for tracing, re-solving and the physics checks. Storage formats, synthesis and the CPU tests run anywhere.
 
