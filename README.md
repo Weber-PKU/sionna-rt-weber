@@ -1,6 +1,6 @@
 # sionna-rt-weber
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)** ([v1.2.0](https://github.com/Weber-PKU/rt_viewer/releases/tag/v1.2.0)).
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)** ([v1.3.0](https://github.com/Weber-PKU/rt_viewer/releases/tag/v1.3.0)).
 
 ## Key features
 
@@ -35,7 +35,7 @@ Also included:
 - **→ [Run formats](rtflow/docs/RUN_FORMAT_4.md)**: what a stored run contains ([still](rtflow/docs/RUN_FORMAT.md), [with transmission](rtflow/docs/RUN_FORMAT_2.md), [snapshots](rtflow/docs/RUN_FORMAT_3.md), [tracked](rtflow/docs/RUN_FORMAT_4.md))
 - **→ [Lessons learned](rtflow/docs/LESSONS.md)**: what each round of simulation work taught us, and on what evidence
 - **→ [What the build changes, and how it was validated](weber/PATCHES.md)**: patches, driver rule and checks
-- **→ [RT viewer](https://github.com/Weber-PKU/rt_viewer)** (v1.2.0): open a run, play a tracked world at 1 ms, check its health, export channels
+- **→ [RT viewer](https://github.com/Weber-PKU/rt_viewer)** (v1.3.0): open a run, play a tracked world at 1 ms, check its health, export channels
 
 ## Builds
 
