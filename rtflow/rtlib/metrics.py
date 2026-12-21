@@ -8,7 +8,7 @@ Propagation (omnidirectional, from RawPaths traced with V/H ports at both ends),
                   and zenith of departure (ASD, ZSD) and arrival (ASA, ZSA)
     K-factor      power of the line-of-sight path over the power of all other paths (LOS links only)
 What the scheduler sees (through the real panel, from a synthesised CFR H [F, M] at one instant):
-    power, eType II direction-energy loss (code/eiwmac/csi_fb.py, et2:2), participation ratio of the spatial
+    power, eType II direction-energy loss (rtlib/csi_fb.py, et2:2), participation ratio of the spatial
     covariance over RBGs (effective number of directions)
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ import numpy as np
 from .rawpaths import DIFFRACTION, DIFFUSE, REFRACTION, SPECULAR, RawPaths
 
 def _eiw_code() -> Path:
-    """The eiw_mac experiment code (for csi_fb, optional): $EIW_CODE, else a `code` folder next to the site, else
+    """The eiw_mac experiment code (optional; the stage-4 study tools load its data): $EIW_CODE, else a `code` folder next to the site, else
     ~/eiw_mac_ws/code."""
     import os
     from .paths import site_root
@@ -85,10 +85,7 @@ def propagation_metrics(raw: RawPaths) -> dict:
 
 
 def _csi_fb(spec="et2:2", G=14, device="cuda"):
-    code = str(_eiw_code())
-    if code not in sys.path:
-        sys.path.insert(0, code)
-    from eiwmac.csi_fb import CsiFeedback
+    from .csi_fb import CsiFeedback                     # rtlib's copy of eiw_mac's eiwmac/csi_fb.py
     return CsiFeedback(spec, 4, 8, G, device)
 
 
