@@ -1,6 +1,6 @@
 # sionna-rt 2.2.1+weber.2
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Nothing here is pushed anywhere.
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Since 2026-12-20 the branches and tags are on GitHub in the private repository `Weber-PKU/sionna-rt-weber`, with one GitHub release per build (wheel and bundle); the bundles are built in `release/` (not in git).
 
 ## Why
 
@@ -35,10 +35,10 @@ mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1), and an NVIDIA driver of 535 or
 
 Recorded in `campus_rt/results/sionna_weber/` (canonical diffraction, transmission and absorber checks, trunk facets, scene comparison against 2.0.1, cost, convergence). Summary in that folder's README.
 
-## weber.3 (test build, not production)
+## weber.3 (path tracking; used by campus_rt tracked runs)
 
-Branch `weber/2.2.1-track` (worktree `eiw_mac/sionna_rt_weber_track`), commit 5b7a56f on top of tag `v2.2.1-weber.2`; not tagged yet. It adds path tracking for the campus snapshot world (campus_rt `PATH_TRACKING.md`):
+Tag `v2.2.1-weber.3` = f52c39b (2026-12-20), branch `weber/2.2.1-track` (worktree `eiw_mac/sionna_rt_weber_track`), six commits on top of tag `v2.2.1-weber.2`; release bundle `release/v2.2.1-weber.3/` (README there). It adds path tracking for the campus snapshot world (campus_rt `PATH_TRACKING.md`):
 - `PathSolver.evaluate_chains`: solves given interaction chains (types, objects, primitives, local edge of a diffraction) on the current scene with the image method and the field calculator, without rays or hash tables; line of sight tested directly, reflection planes from the current triangles, wedges rebuilt and turned toward the incident ray, invalid chains dropped before the field calculator, input chain of every output path returned;
 - `ImageMethod`: opt-in `candidates`, `strict_objects`, `orient_wedges` (defaults keep the weber.2 code path);
 - `Paths.buffer_rows`: path slot and oriented diffracting wedge of every buffer row.
-Wheel (built from the working tree, version `2.2.1+weber.3`) installed only in the sionna48 venv `~/venvs/sionna_weber3`, layered on the `sionna_weber` conda env (whose weber.2 stays); a full env clone failed (conda terms-of-service prompt, 4.8 GB free disk). Checks: campus_rt `results/campus_pku/v04/world_sim/path_tracking/RESULTS.md`, LESSONS 56-61; code reviews by Sol and Neon in the same folder. Known: strict object checks reject valid refraction chains where faces coincide; Sionna returns some diffraction paths twice with different coefficients (one per face labelling), still open.
+Wheel built from the tag on sionna48 (`weber/dist/`; the pilot's installed wheel, built from the Windows working tree, differs only in CRLF line endings of 84 files). Installed in the sionna48 venv `~/venvs/sionna_weber3` and the local `C:/Users/Weber/venvs/sionna_weber3`, layered on the `sionna_weber` conda env (whose weber.2 stays); a full env clone failed (conda terms-of-service prompt, 4.8 GB free disk). Checks: campus_rt `results/campus_pku/v04/world_sim/path_tracking/RESULTS.md`, LESSONS 56-61; code reviews by Sol and Neon in the same folder. Known: strict object checks reject valid refraction chains where faces coincide; the double return of diffraction paths (one per face labelling) is fixed by canonical face labelling (8258ce6, f52c39b); paths crossing a body edge switch in one step (no diffraction around agents, campus_rt T4).
