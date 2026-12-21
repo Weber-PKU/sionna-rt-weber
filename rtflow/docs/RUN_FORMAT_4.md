@@ -12,7 +12,7 @@ What a run stores, and why:
 
 | File | Content |
 |---|---|
-| `run.json` | Format id, name, note, site, scene, library version, carrier; `world` (kind, UE orientation policy, spec); `time` (`tick_s` 0.001, `start_ms`, `stop_ms`, `solve_ms` 1, `discovery_ms`, `diffuse_discovery_ms`, `lookahead_ms`, `keep_ms`, `block_ms`, `preview_ms`); pass settings and `pass_status` (`tracked`, `scatterers`, `not_requested`, `not_applicable`); guard; `preview_top`; `miss_alarm`; system; stations; UEs; links; `sionna_rt`, host, code version; at the end `complete`, `blocks` (SHA-256, bytes, rows and chains per link), time per stage, GPU peak |
+| `run.json` | Format id, name, note, site, scene, library version, carrier; `world` (kind, UE orientation policy, spec); `time` (`tick_s` 0.001, `start_ms`, `stop_ms`, `solve_ms` 1, `discovery_ms`, `diffuse_discovery_ms`, `lookahead_ms`, `keep_ms`, `block_ms`, `preview_ms`); pass settings and `pass_status` (`tracked`, `scatterers`, `not_requested`, `not_applicable`); guard; `preview_top`; `miss_alarm`; system; stations; UEs; links; `sionna_rt`, host, `code_version` (commit of the tools, rtflow), `site_version` (commit of the site folder; runs from 2026-12-20 22:00 PST on); at the end `complete`, `blocks` (SHA-256, bytes, rows and chains per link), time per stage, GPU peak |
 | `world.json`, `world/agents.json`, `world/traj.npz` | The world as in /3 (generated worlds copy their data) |
 | `stations.json`, `objects.json`, `scene/` | As in /3; object ids are stable (rank of the object name), agent objects listed with their agent and part |
 | `links.json` | One link per station and UE: id, station, UE, `tau_ref_s` (distance at the UE's first tick in the window over c; the delay reference of the store and of synthesis) |

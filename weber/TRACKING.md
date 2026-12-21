@@ -56,7 +56,7 @@ rows = paths.buffer_rows()                  # input chain, path slot and oriente
 
 ## The recommended flow for a moving world
 
-This is the flow our campus simulation uses. It is written up in [`tracking/TRACK_PIPELINE.md`](tracking/TRACK_PIPELINE.md); the file format is in [`tracking/RUN_FORMAT_4.md`](tracking/RUN_FORMAT_4.md). The campus tools it names (`track_run.py`, `track_check.py`, `track_export.py`) live in the campus project, not in this repository.
+This is the flow our campus simulation uses. It is written up in [`tracking/TRACK_PIPELINE.md`](../rtflow/docs/TRACK_PIPELINE.md); the file format is in [`tracking/RUN_FORMAT_4.md`](../rtflow/docs/RUN_FORMAT_4.md). The tools it names (`track_run.py`, `track_check.py`, `track_export.py`, `pipeline.sh`) are in [`rtflow/`](../rtflow/README.md).
 
 1. **Discover.** Launch rays every 10 ms, 200 ms ahead of the solve, so that a path is known before it appears. Each chain is kept for 1 s after it was last found.
 2. **Solve every 1 ms.** Solve each station's pool on the posed world and store every valid path: coefficient, delay, Doppler and angles.
@@ -71,7 +71,7 @@ This is the flow our campus simulation uses. It is written up in [`tracking/TRAC
   - unreproduced power: median 1e-7, p95 1.1e-4;
   - delay error ≤ 2.7e-12 s; Doppler error ≤ 0.23 Hz.
   - Sionna's box and wedge scenes reproduce exactly.
-  - Details: [`tracking/PATH_TRACKING_RESULTS.md`](tracking/PATH_TRACKING_RESULTS.md).
+  - Details: [`tracking/PATH_TRACKING_RESULTS.md`](../rtflow/docs/PATH_TRACKING_RESULTS.md).
 - **8 s campus pilot.** 100 pedestrians, cyclists and cars; 4 stations × 8 UEs; solved at every 1 ms. It ran 8.0 h on one GPU and stored 1.60 GB.
   - The store matches a fresh solve within −68 dB.
   - Of 256,000 steps, 90 change by more than 3 dB.
@@ -84,4 +84,4 @@ All numbers rest on one world and one seed.
 - Paths that need many interactions are found by launching only now and then. Tracking keeps such a path once it is found, but cannot find it sooner.
 - Strict object checks reject a valid refraction chain where two faces coincide.
 
-Design notes: [`tracking/PATH_TRACKING.md`](tracking/PATH_TRACKING.md). Patch notes: [`PATCHES.md`](PATCHES.md).
+Design notes: [`tracking/PATH_TRACKING.md`](../rtflow/docs/PATH_TRACKING.md). Patch notes: [`PATCHES.md`](PATCHES.md).

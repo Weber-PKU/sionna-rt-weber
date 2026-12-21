@@ -1,0 +1,80 @@
+{
+ "library_version": 1,
+ "role_to_entry": {
+  "wall_brick": "brick_wall",
+  "roof_brick": "brick_wall",
+  "reveal_brick": "brick_wall",
+  "paving_brick": "brick_wall",
+  "wall_concrete": "concrete_wall",
+  "roof_concrete": "concrete_wall",
+  "reveal_concrete": "concrete_wall",
+  "stair": "concrete_wall",
+  "plant_room": "concrete_wall",
+  "canopy_slab": "concrete_wall",
+  "planter_concrete": "concrete_wall",
+  "window_recessed": "window_glass",
+  "window_flush": "window_glass",
+  "skylight": "window_glass",
+  "curtain_recessed": "coated_glass",
+  "curtain_flush": "coated_glass",
+  "mullion": "architectural_metal",
+  "rooftop_plant": "architectural_metal",
+  "ac_unit": "architectural_metal",
+  "lamp_pole": "architectural_metal",
+  "sign": "architectural_metal",
+  "bicycle": "street_clutter_metal",
+  "cart": "street_clutter_metal",
+  "road": "asphalt_road",
+  "hardstanding": "concrete_ground",
+  "curb": "concrete_ground",
+  "lawn": "lawn_ground",
+  "trunk": "tree_wood",
+  "branch": "tree_wood",
+  "bench": "tree_wood",
+  "planter_wood": "tree_wood",
+  "shelter_glass": "glass_shelter"
+ },
+ "detail_levels": {
+  "full": {
+   "exclude_roles": [
+    "window_flush",
+    "curtain_flush"
+   ]
+  },
+  "simple": {
+   "exclude_roles": [
+    "reveal_brick",
+    "reveal_concrete",
+    "window_recessed",
+    "curtain_recessed",
+    "mullion",
+    "lamp_pole",
+    "sign",
+    "bicycle",
+    "bench",
+    "curb",
+    "branch"
+   ]
+  }
+ },
+ "weld_entries": [
+  "brick_wall",
+  "concrete_wall"
+ ],
+ "clutter_entries": [
+  "street_clutter_metal"
+ ],
+ "xml_placeholder_itu": {
+  "brick_wall": "brick",
+  "concrete_wall": "concrete",
+  "window_glass": "glass",
+  "coated_glass": "metal",
+  "architectural_metal": "metal",
+  "street_clutter_metal": "metal",
+  "asphalt_road": "concrete",
+  "concrete_ground": "concrete",
+  "lawn_ground": "medium_dry_ground",
+  "tree_wood": "wood",
+  "glass_shelter": "glass"
+ }
+}

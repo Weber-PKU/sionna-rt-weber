@@ -1,0 +1,145 @@
+# Radio material library v1 for outdoor ray tracing at 3.5 GHz (campus_rt).
+# One entry per physical surface class. Scenes bind these entries to their surfaces at load time
+# (rtlib.materials.bind_materials), so a material change needs no Blender run.
+#
+# Fields
+#   model.itu          ITU-R P.2040 material name (sionna.rt ITURadioMaterial), or
+#   model.law          ITU-R P.2040 law [a, b, c, d]: eps_r = a f^b, sigma = c f^d (f in GHz), with
+#                      validity_ghz, built as a RadioMaterial with a frequency callback (works on 2.0.1 and 2.2.0)
+#   model.fit          an effective single slab fitted to a multilayer construction (stage 1), with the fit's id
+#   thickness_m        thickness of the real construction (a recorded fact)
+#   rt_thickness_m     slab thickness given to Sionna's coherent single-layer model (ITU-R P.2040 Eq. 43-44),
+#                      when it differs: 1.0 m = half-space equivalent for lossy walls and ground, whose real
+#                      thickness varies by more than the 2 cm fringe period (stage 1: the fringe average over
+#                      +-30 mm equals the half-space value within 0.3 dB; refraction is off, so only reflection matters)
+#   scattering         S (scattering coefficient), S_range for the stage-3 sweep, pattern, alpha_r, K_x (XPD)
+#   roles              surface roles of a scene that use the entry
+#   sources, notes     provenance and uncertainty
+#   transmission       'thin_sheet' marks an entry that may transmit in the third pass (rtlib/transmission.py): a single
+#                      uniform sheet whose slab thickness is its real thickness, valid for reflection and transmission
+#                      alike. Half-space walls (rt_thickness_m), closed solids (trunks, clutter) and glazing fitted on
+#                      reflection only must not carry it.
+# Values marked "provisional" wait for stage 1 or 3 evidence.
+
+version: 1
+frequency_ghz: 3.5
+entries:
+
+  brick_wall:
+    model: {itu: brick}
+    thickness_m: 0.24
+    rt_thickness_m: 1.0
+    thickness_source: "GB 50003-2011 standard brick 240 x 115 x 53 mm; exterior walls of one brick (240 mm)"
+    scattering: {S: 0.3, S_range: [0.2, 0.4], pattern: directive, alpha_r: 4, K_x: 0.2}
+    roles: [wall_brick, roof_brick, reveal_brick, paving_brick]
+    sources:
+      - "ITU-R P.2040 Table 3 (brick, 1-40 GHz)"
+      - "V. Degli-Esposti et al., Measurement and modelling of scattering from buildings, IEEE TAP 55(1), 2007 (S 0.2-0.4, directive)"
+    notes: "Visual brick, sand and ceramic facades; clay roof tiles; paving bricks. Facade S stands for the relief the mesh omits (window reveals, sills)."
+
+  concrete_wall:
+    model: {itu: concrete}
+    thickness_m: 0.25
+    rt_thickness_m: 1.0
+    thickness_source: "Reinforced-concrete walls and slabs of 200-300 mm"
+    scattering: {S: 0.3, S_range: [0.2, 0.4], pattern: directive, alpha_r: 4, K_x: 0.2}
+    roles: [wall_concrete, roof_concrete, reveal_concrete, stair, plant_room, canopy_slab, planter_concrete]
+    sources:
+      - "ITU-R P.2040 Table 3 (concrete, 1-100 GHz)"
+      - "Degli-Esposti et al. 2007"
+    notes: "Limestone, ivory and other stone-clad facades are bound to concrete (cladding of a few cm on a concrete or brick wall); 22 dB per slab, so thickness hardly matters."
+
+  window_glass:
+    model: {fit: igu_6_12_6}
+    thickness_m: null          # set by the stage-1 fit
+    scattering: {S: 0.05, S_range: [0.0, 0.1], pattern: directive, alpha_r: 8, K_x: 0.05}
+    roles: [window_recessed, window_flush, skylight]
+    sources:
+      - "ITU-R P.2040 Table 3 (glass) for each pane"
+      - "Insulating glass unit 6 + 12A + 6 mm, standard for Beijing buildings under the cold-region energy codes (provisional)"
+    notes: "Two 6 mm panes and a 12 mm air gap cannot be one Sionna slab; stage 1 fits an effective slab to the multilayer reflection."
+
+  coated_glass:
+    model: {fit: lowe_igu_6_12_6}
+    thickness_m: null
+    scattering: {S: 0.05, S_range: [0.0, 0.1], pattern: directive, alpha_r: 8, K_x: 0.05}
+    roles: [curtain_recessed, curtain_flush]
+    sources:
+      - "Low-emissivity coating of about 10 ohm/sq on the inner face of the outer pane (provisional)"
+      - "3GPP TR 38.901 Table 7.4.3-1: IRR glass loss 23 + 0.3 f dB (24.1 dB at 3.5 GHz) as a check of the transmission"
+    notes: "Blue-black curtain wall of the south-east teaching building. Whether it is coated is not verified; stage 3 compares coated and clear."
+
+  architectural_metal:
+    model: {itu: metal}
+    thickness_m: 0.006
+    scattering: {S: 0.1, S_range: [0.0, 0.3], pattern: directive, alpha_r: 6, K_x: 0.05}
+    roles: [mullion, rooftop_plant, ac_unit, lamp_pole, sign]
+    sources: ["ITU-R P.2040 Table 3 (metal)"]
+    notes: "Good conductor; thickness irrelevant."
+
+  street_clutter_metal:
+    model: {itu: metal}
+    thickness_m: 0.006
+    scattering: {S: 0.5, S_range: [0.3, 0.6], pattern: lambertian, K_x: 0.3}
+    roles: [bicycle, cart]
+    sources: ["ITU-R P.2040 Table 3 (metal)"]
+    notes: "Box proxies of tubular frames; a high S spreads their energy instead of a flat-plate glint. Stage 3 also runs without clutter (provisional)."
+
+  asphalt_road:
+    model: {law: [4.83, 0.0, 0.0108, 1.3969], validity_ghz: [1.0, 40.0]}
+    thickness_m: 0.3
+    rt_thickness_m: 1.0
+    scattering: {S: 0.1, S_range: [0.0, 0.2], pattern: directive, alpha_r: 4, K_x: 0.1}
+    roles: [road]
+    sources: ["ITU-R P.2040-4 Table 3 (asphalt concrete), as tabulated in sionna-rt 2.2.0 (absent from 2.0.1)"]
+    notes: "Roughness of a few mm is smooth at 8.6 cm wavelength."
+
+  concrete_ground:
+    model: {itu: concrete}
+    thickness_m: 0.3
+    rt_thickness_m: 1.0
+    scattering: {S: 0.1, S_range: [0.0, 0.2], pattern: directive, alpha_r: 4, K_x: 0.1}
+    roles: [hardstanding, curb]
+    sources: ["ITU-R P.2040 Table 3 (concrete)"]
+
+  lawn_ground:
+    model: {itu: medium_dry_ground}
+    thickness_m: 0.5
+    scattering: {S: 0.3, S_range: [0.2, 0.5], pattern: lambertian, K_x: 0.2}
+    roles: [lawn]
+    sources: ["ITU-R P.2040 Table 3 (medium dry ground, 1-10 GHz)"]
+    notes: "December soil; very dry ground is the alternative (provisional)."
+
+  tree_wood:
+    model: {itu: wood}
+    thickness_m: 0.2
+    rt_thickness_m: 1.0
+    scattering: {S: 0.4, S_range: [0.2, 0.6], pattern: lambertian, K_x: 0.3}
+    roles: [trunk, branch, bench, planter_wood]
+    sources: ["ITU-R P.2040 Table 3 (wood, dry timber)"]
+    notes: "Living trunks hold more water (higher eps and sigma); stage 3 tests sensitivity. No canopy: leaf-off December scene."
+
+  glass_shelter:
+    model: {itu: glass}
+    thickness_m: 0.010
+    transmission: thin_sheet
+    scattering: {S: 0.05, S_range: [0.0, 0.1], pattern: directive, alpha_r: 8, K_x: 0.05}
+    roles: [shelter_glass]
+    sources:
+      - "ITU-R P.2040 Table 3 (glass)"
+      - "Thermally toughened safety glass (EN 12150-1); 10 mm panels are the common glazing of bus shelters (manufacturer specifications; provisional)"
+    notes: "Test fixture for the third (transmission) pass, added 2026-12-19: a single uniform pane, so its real thickness is the slab thickness for reflection and transmission alike. Not used by the campus_pku production scenes."
+
+# Export settings shared by every scene version (written to roles_v1.json by tools/write_roles.py).
+detail_levels:
+  full:     # every modelled feature
+    exclude_roles: [window_flush, curtain_flush]
+  simple:   # features below about a wavelength removed; facade relief left to the scattering coefficient
+    exclude_roles: [reveal_brick, reveal_concrete, window_recessed, curtain_recessed, mullion, lamp_pole, sign,
+                    bicycle, bench, curb, branch]
+weld_entries: [brick_wall, concrete_wall]        # building shells: eaves and corners must share edges
+clutter_entries: [street_clutter_metal]          # left out of campus_pku_noclutter.xml
+xml_placeholder_itu: {brick_wall: brick, concrete_wall: concrete, window_glass: glass, coated_glass: metal,
+                      architectural_metal: metal, street_clutter_metal: metal, asphalt_road: concrete,
+                      concrete_ground: concrete, lawn_ground: medium_dry_ground, tree_wood: wood,
+                      glass_shelter: glass}

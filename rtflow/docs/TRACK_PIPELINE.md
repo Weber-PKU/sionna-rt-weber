@@ -1,28 +1,30 @@
 # Tracked-world pipeline: from a job file to a checked viewer project
 
-How to produce one tracked world run (`campus_rt.rt_run/4`, [RUN_FORMAT_4.md](RUN_FORMAT_4.md)) without anyone watching it, and how to check, fetch, open and export it. The pipeline runs on one GPU of a server; everything after the fetch runs locally. Settings and their evidence are in [PATH_TRACKING.md](PATH_TRACKING.md) and LESSONS 56–65.
+How to produce one tracked world run (`campus_rt.rt_run/4`, [RUN_FORMAT_4.md](RUN_FORMAT_4.md)) without anyone watching it, and how to check, fetch, open and export it. The pipeline runs on one GPU of a server; everything after the fetch runs locally. Settings and their evidence are in [PATH_TRACKING.md](PATH_TRACKING.md), [PARAMETERS.md](PARAMETERS.md) and [LESSONS.md](LESSONS.md) 56–67.
+
+The tools live in `rtflow/` of sionna-rt-weber and run from inside a site folder (one holding `.rtsite`: scene, worlds, job files; see [../README.md](../README.md)). Below, `$RTFLOW` is the rtflow folder: on a server `~/rtflow`, locally your checkout's `rtflow/`; the site is `~/campus_rt` on a server.
 
 ## 1. Steps
 
 | Step | Where | What | Tool |
 |---|---|---|---|
-| Job | local | Write `jobs/track/<name>.json` (below); commit | editor |
-| Sync | local → server | Code and scene to `~/campus_rt` | `tools/sync_server.sh <host> v04` |
-| Run | server | Discover and solve the window; resumes by itself after a crash | `jobs/track/pipeline.sh` → `tools/track_run.py` |
+| Job | local | Write `jobs/track/<name>.json` in the site (below); commit | editor |
+| Sync | local → server | Tools to `~/rtflow`, site and scene to `~/<site name>` | `$RTFLOW/scripts/sync_server.sh <host> v04` (from the site) |
+| Run | server | Discover and solve the window; resumes by itself after a crash | `$RTFLOW/scripts/pipeline.sh` → `tools/track_run.py` |
 | Check | server (GPU) | Acceptance checks, `check/SUMMARY.md` | `tools/track_check.py` |
 | Pack | server | Make the run folder a self-contained viewer project | `tools/pack_project.py` |
-| Fetch | server → local | Copy the project to `eiw_mac/rt_projects/<name>/` | `tools/fetch_project.sh` |
+| Fetch | server → local | Copy the project to `../rt_projects/<name>/` next to the site (`RT_PROJECTS` overrides) | `$RTFLOW/scripts/fetch_project.sh` |
 | Look, export | local (or server) | Open the project in the viewer; Run panel → Export (section 1a) | `rt_viewer/start_viewer.cmd`, `tools/track_export.py` |
 
-Start (from `~/campus_rt` on the server; projects on the large disk when the SSD is short):
+Start (from the site folder on the server, `~/campus_rt`; projects on the large disk when the SSD is short):
 
 ```bash
-setsid nohup jobs/track/pipeline.sh jobs/track/<name>.json /data1/weber/rt_projects 1 > /dev/null 2>&1 < /dev/null &
+cd ~/campus_rt && setsid nohup bash ~/rtflow/scripts/pipeline.sh jobs/track/<name>.json /data1/weber/rt_projects 1 > /dev/null 2>&1 < /dev/null &
 ```
 
 Arguments: job file, projects root, GPU index (default 1), attempts (default 6). The pipeline writes `<root>/<name>/STATUS` (one line), `pipeline.log`, `job.json` and the run at `runs/<site>/<name>/`. `STATUS` moves through `RUNNING`, `RETRYING ...`, `CHECKING`, `PACKING`, and ends with `DONE check pass`, `DONE check FAIL ...` or `FAILED ...`. Progress while running: `runs/<site>/<name>/progress.json` (ticks done, seconds, estimate of the rest; rewritten at every block end).
 
-Fetch (local, Git Bash, from `campus_rt`): `tools/fetch_project.sh sionna48 /data1/weber/rt_projects/<name>`. It copies the project to `W:/Backup/Code/LLM/eiw_mac/rt_projects/<name>/` and compares the block checksums after the copy.
+Fetch (local, Git Bash, from the site folder): `$RTFLOW/scripts/fetch_project.sh sionna48 /data1/weber/rt_projects/<name>`. It copies the project to `../rt_projects/<name>/` (for campus_rt: `eiw_mac/rt_projects/<name>/`) and compares the block checksums after the copy.
 
 ## 1a. Export
 
@@ -31,9 +33,9 @@ Open the project in the viewer, Run panel → Export: links, ticks (from, to, ev
 | Diffuse | How | Where it runs |
 |---|---|---|
 | leave out, preview | the viewer's own synthesis from the stored paths (preview: nearest 100 ms preview) | the viewer process, any computer |
-| full | `tools/track_export.py`: re-solves the diffuse pass from the scatterer set at each tick, synthesises every pass with `rtlib.synth` (bit-identical to the viewer for the stored passes; test in rt_viewer `tests/test_track.py`) | locally: the viewer starts it in `C:/Users/Weber/venvs/sionna_weber3` (venv on the `sionna_weber` conda env with sionna-rt 2.2.1+weber.3 from `sionna_rt_weber_track`; `RTV_WEBER3_PYTHON`, `RTV_CAMPUS_RT` override); on a server: the panel's "Server commands" button writes the commands (spec, run, `scp` back) |
+| full | `$RTFLOW/tools/track_export.py`: re-solves the diffuse pass from the scatterer set at each tick, synthesises every pass with `rtlib.synth` (bit-identical to the viewer for the stored passes; test in rt_viewer `tests/test_track.py`) | locally: the viewer starts it in `C:/Users/Weber/venvs/sionna_weber3` (venv on the `sionna_weber` conda env with sionna-rt 2.2.1+weber.3 from `sionna_rt_weber_track`; `RTV_WEBER3_PYTHON`, `RTV_RTFLOW` (tools), `RTV_CAMPUS_RT` (site) override); on a server: the panel's "Server commands" button writes the commands (spec, run, `scp` back) |
 
-The full export needs the run's discovery ticks in the chain tables (runs from 2026-12-20 12:00 PST on) and a campus_rt checkout whose scene and world equal the run's copies (the script compares them and refuses otherwise). Cost: about 0.04–0.4 s per link and tick on the GPU plus about 12 s to load the scene. A local re-solve on a different GPU found 2,346 of 2,348 preview paths at −62 dB; on the server that made the run it is exact.
+The full export needs the run's discovery ticks in the chain tables (runs from 2026-12-20 12:00 PST on) and a site folder whose scene and world equal the run's copies (the script compares them and refuses otherwise). Cost: about 0.04–0.4 s per link and tick on the GPU plus about 12 s to load the scene. A local re-solve on a different GPU found 2,346 of 2,348 preview paths at −62 dB; on the server that made the run it is exact.
 
 ## 2. The job file
 
@@ -76,5 +78,5 @@ An agent accepting a run reads `CHECK.md`, opens the worst continuity step in th
 
 - **Crash or reboot during the run**: the pipeline retries up to 6 times; each attempt resumes from `state/` at the last block end. After a reboot, start the same command again: it resumes too.
 - **Disk full**: `track_run` stops with an error; free space (or move the root to `/data1`) and start the command again.
-- **`STATUS` FAILED at packing**: run `python -s tools/pack_project.py <project> <job>` by hand.
+- **`STATUS` FAILED at packing**: run `python -s $RTFLOW/tools/pack_project.py <project> <job>` by hand (from the site).
 - **Check FAIL**: read `check/check.json`; the run is kept either way.

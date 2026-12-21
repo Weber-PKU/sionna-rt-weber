@@ -1,0 +1,77 @@
+# rtflow: the simulation tools
+
+`rtflow` holds the tools around sionna-rt-weber that make a 3D model of a place into checked channels. They cover:
+- binding materials and placing base stations;
+- tracing still scenes in three passes;
+- tracking paths through moving worlds;
+- packing, checking and exporting the results.
+
+The flow and its settings are in [docs/SIMULATION_FLOW.md](docs/SIMULATION_FLOW.md) and [docs/PARAMETERS.md](docs/PARAMETERS.md).
+
+## Setup
+
+```bash
+export RTFLOW=/path/to/sionna-rt-weber/rtflow        # the tools; generated queue files call $RTFLOW/tools/...
+cd /path/to/my_site                                   # a site folder: holds .rtsite, the scene, layouts, worlds, jobs
+python -s $RTFLOW/tools/audit_env.py                  # versions of sionna-rt, mitsuba, drjit, and rtlib internals
+```
+
+The tools are scripts. They put `rtflow/` on their import path and read site files relative to the site folder, which they find by its `.rtsite` marker (or `RT_SITE_ROOT`); see [`rtlib/paths.py`](rtlib/paths.py). Their own data travels with them: the material library in `radio_materials/` and the docs in `docs/`. A site holds only what is unique to a place: the scene, layouts, worlds, job files, runs and results.
+
+Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Python 3.12, sionna-rt 2.2.1+weber.3, mitsuba 3.9.1, drjit 1.5.0), plus numpy, pyyaml and torch. A GPU is needed for tracing, re-solving and the physics checks. Storage formats, synthesis and the CPU tests run anywhere.
+
+## Contents
+
+| Folder | What |
+|---|---|
+| [`rtlib/`](rtlib/) | the library: scene and material loading, guarded tracing, raw-path storage, synthesis, metrics, path tracking, run formats |
+| [`worldgen/`](worldgen/) | moving worlds: pedestrians, cyclists and cars with collision-free swept volumes |
+| [`tools/`](tools/) | command-line tools (below) |
+| [`scripts/`](scripts/) | `pipeline.sh` (unattended tracked run → check → pack), `sync_server.sh` (tools and site to a server), `fetch_project.sh` (project back, checksums verified) |
+| [`radio_materials/`](radio_materials/) | the material library (`library_v<k>.yaml`, sources per entry), glazing fits, role tables |
+| [`tests/`](tests/) | CPU tests (`test_trackrun`, `test_world_interp`, `test_world_replay`) and GPU tests (`test_stage0`, `test_world_t0`); run from a site folder |
+| [`docs/`](docs/) | flow, parameters, run formats, the tracking runbook and design, lessons |
+
+### rtlib
+
+| Module | Does |
+|---|---|
+| `paths` | where the code is and where the site is |
+| `scene`, `materials` | load an exported scene and bind library materials; slab physics; mesh audit |
+| `layout`, `devices` | base-station layouts and user areas; antenna arrays and orientations |
+| `solver` | `GuardedTracer`: one station per call, receivers in batches, no silently dropped path, duplicates removed |
+| `rawpaths`, `pathpack` | paths of one transmitter to many receivers, free of the array geometry; compact packing of diffuse passes |
+| `transmission` | the third pass through thin sheets |
+| `synth`, `metrics` | channel synthesis for any array, frequency grid and time; propagation and panel metrics |
+| `world`, `agents`, `mobility`, `interp` | worlds, agent meshes posed per snapshot, time evolution, path-level interpolation |
+| `track`, `diffuse_track`, `trackrun`, `trackstore` | path tracking: chains, pools, `evaluate_chains`, diffuse scatterer sets, the tracked-run format |
+| `umi_ref` | the 3GPP TR 38.901 UMi reference used to check realism |
+
+### tools
+
+| Group | Tools |
+|---|---|
+| Prepare a site | `write_roles`, `make_probes`, `make_links`, `make_world`, `make_trajectories`, `make_fixture_shelter`, `plot_layout` |
+| Still scenes | `stage3_jobs` (job presets, incl. `PROD`), `stage3_run`, `check_run`, `pack_run`, `compare_runs`, `stage3_aggregate` |
+| Moving scenes | `track_run`, `track_check`, `pack_project`, `track_export`, `track_common`, `compare_track_runs`, `world_run`, `world_jobs` |
+| Engine and physics checks | `check_wedge`, `check_wedge_sweep`, `check_wedge_faces`, `check_cylinder`, `check_cylinder_sweep`, `check_slab`, `check_absorber`, `check_pass3`, `check_track_engine`, `check_canonical_faces`, `check_canonical_campus`, `check_diff_dups`, `check_t1_doppler`, `check_t1_repeat`, `check_world_t0`, `audit_env` |
+| Studies behind the settings | `stage1_materials`, `stage2_scene_check`, `stage3_b3`, `stage3_b4`, `stage4_analysis`, `stage4_umi`, `stage5_validate`, `study_pack`, `t2_interp`, `track_eval`, `track_analyse`, `track_diffuse`, `track_store_test`, `visualize_snapshots` |
+
+Every tool's docstring gives its usage. The study tools reproduce the analyses behind [docs/LESSONS.md](docs/LESSONS.md). Some of them name files of our own site, which is not public.
+
+## Formats
+
+Run folders keep the format ids under which they were written (`campus_rt.rt_run/1` to `/4`), so earlier runs stay readable:
+- [`RUN_FORMAT.md`](docs/RUN_FORMAT.md): still scene, passes 1–2;
+- [`RUN_FORMAT_2.md`](docs/RUN_FORMAT_2.md): still scene with a third pass;
+- [`RUN_FORMAT_3.md`](docs/RUN_FORMAT_3.md): world snapshots;
+- [`RUN_FORMAT_4.md`](docs/RUN_FORMAT_4.md): tracked world.
+
+A change in the meaning or layout of a run file needs a new format id.
+
+## Maintenance
+
+This folder is the only home of the tools; sites hold no code. Rules:
+- Change tools here, commit them, and sync them to servers with `scripts/sync_server.sh`.
+- Every run records the tools' commit (`code_version`) and the site's commit (`site_version`).
+- Add a lesson to `docs/LESSONS.md` when a round of work changes a setting.

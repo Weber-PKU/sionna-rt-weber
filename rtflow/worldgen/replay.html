@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>燕园轨迹回放</title
+  ><style>
+    html {
+      background: #fff;
+    }
+    body {
+      padding: clamp(12px, 2.5vw, 36px);
+      max-width: 1320px;
+      margin: auto;
+      min-height: 100vh;
+    }
+    #world {
+      color: #006756;
+    }
+    #count {
+      white-space: nowrap;
+    }
+    .tools button {
+      font-size: 13px;
+    }
+    button:focus-visible {
+      outline: 2px solid teal;
+    }
+    #zoom {
+      cursor: zoom-in;
+    }
+    header {
+      padding-bottom: 6px;
+    }
+    footer {
+      margin-top: 14px;
+    }
+    #clock {
+      min-width: 100px;
+      text-align: center;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      color: var(--foreground, #152733);
+      background: var(--background, #fff);
+      font:
+        13px/1.5 var(--font-sans, system-ui),
+        sans-serif;
+    }
+    header,
+    footer,
+    .legend,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      margin: 0 0 10px;
+    }
+    strong {
+      font-size: 15px;
+    }
+    small {
+      font-size: 12px;
+      color: var(--muted-foreground, #617182);
+    }
+    button,
+    select {
+      background: var(--secondary, #eef1f3);
+      color: var(--secondary-foreground, #152733);
+      border: 1px solid var(--border, #d7dee4);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      background: var(--accent, #e3eee9);
+      color: var(--accent-foreground, #152733);
+    }
+    #play {
+      background: var(--primary, #173b39);
+      color: var(--primary-foreground, white);
+      min-width: 61px;
+    }
+    .maps {
+      display: grid;
+      grid-template-columns: 39fr 61fr;
+      gap: 8px;
+    }
+    section {
+      min-width: 0;
+      position: relative;
+      border-radius: var(--radius, 10px);
+      overflow: hidden;
+      background: #e2eadf;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: clamp(320px, min(68vw, 72vh), 810px);
+    }
+    #overview {
+      cursor: crosshair;
+    }
+    .badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      pointer-events: none;
+      background: #fffef9eb;
+      color: #28413d;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-weight: 600;
+      font-size: 12px;
+      box-shadow: 0 1px 5px #26372b10;
+    }
+    .legend {
+      margin: 10px 0 12px;
+      gap: 5px 15px;
+      font-size: 12px;
+    }
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .legend i {
+      width: 10px;
+      height: 10px;
+      display: inline-block;
+      border-radius: 50%;
+    }
+    .legend b {
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    footer {
+      flex-wrap: nowrap;
+    }
+    input {
+      accent-color: var(--foreground, #193c38);
+      flex: 1;
+      min-width: 48px;
+      cursor: pointer;
+    }
+    output {
+      font: 12px var(--font-mono, monospace);
+      white-space: nowrap;
+    }
+    @media (max-width: 510px) {
+      .maps {
+        grid-template-columns: 40fr 60fr;
+        gap: 5px;
+      }
+      .badge {
+        font-size: 10px;
+        padding: 3px 5px;
+        left: 5px;
+        top: 5px;
+      }
+      .legend {
+        gap: 5px 10px;
+      }
+      button,
+      select {
+        padding: 4px 6px;
+      }
+      footer {
+        gap: 4px;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <strong>燕园 · <span id="world"></span></strong>　<small id="count"></small>
+    </div>
+    <div class="tools">
+      <button id="focus">场景焦点</button><button id="home">中心路口</button><button id="north">北段</button
+      ><button id="south">南段</button>
+    </div>
+  </header>
+  <div class="maps">
+    <section>
+      <canvas id="overview" aria-label="全景，点击任意位置查看局部"></canvas>
+      <div class="badge">全景 · 点击放大</div>
+    </section>
+    <section>
+      <canvas id="zoom" aria-label="选中区域的运动轨迹"></canvas>
+      <div id="title" class="badge">中心路口</div>
+    </section>
+  </div>
+  <div class="legend">
+    <span><i style="background: #00786c"></i>行走 <b></b></span
+    ><span><i style="background: #657486"></i>站立 <b></b></span
+    ><span><i style="background: #d47411"></i>骑行 <b></b></span
+    ><span><i style="background: #275bd1; border-radius: 2px; width: 14px"></i>汽车 <b></b></span
+    ><span><i style="border: 2px solid #c22179; width: 12px; height: 12px"></i>携带终端 <b id="ues"></b></span
+    ><span style="color: #8c74c4">◆ <span style="color: var(--foreground, #152733)">基站</span></span>
+  </div>
+  <footer>
+    <button id="play">暂停</button><button id="reset" aria-label="重新播放">↺</button
+    ><input id="seek" aria-label="时间" type="range" min="0" step="1" value="0" /><output id="clock"></output
+    ><select id="speed" aria-label="播放速度">
+      <option value=".1">0.1×</option>
+      <option value=".25">0.25×</option>
+      <option value=".5">0.5×</option>
+      <option selected value="1">1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+  </footer>
+  <script>
+    const D = __DATA__;
+    const el = (id) => document.getElementById(id),
+      main = el("overview"),
+      detail = el("zoom"),
+      seek = el("seek");
+    const colors = ["#00786c", "#657486", "#d47411", "#275bd1"],
+      labels = document.querySelectorAll(".legend b");
+    const [left, right] = D.bounds.x,
+      [bottom, topY] = D.bounds.y;
+    const centerX = (left + right) / 2,
+      centerY = (bottom + topY) / 2;
+    let pos = [0, 0],
+      area = 34,
+      t = 0,
+      go = true,
+      last = performance.now(),
+      whole;
+    document.title += " · " + D.name;
+    el("world").textContent = D.name + " 轨迹回放";
+    seek.max = D.duration;
+    if (D.duration <= 500) el("speed").value = ".1";
+    else if (D.duration <= 4000) el("speed").value = ".5";
+    function at(a, time) {
+      let [k, u, start, end, pts] = a;
+      if (time < start || time > end) return null;
+      let f = ((time - start) / (end - start)) * (pts.length - 1),
+        i = Math.min(Math.floor(f), pts.length - 2),
+        r = f - i;
+      // Match the cubic Hermite pose evaluator in worldgen, including yaw.
+      let a0 = pts[i],
+        a1 = pts[i + 1],
+        dt = (end - start) / (1000 * (pts.length - 1));
+      return [0, 1, 2].map(
+        (j) =>
+          a0[j] +
+          r * r * (3 - 2 * r) * (a1[j] - a0[j]) +
+          dt * r * (1 - r) * ((1 - r) * a0[j + 3] - r * a1[j + 3]),
+      );
+    }
+    function view(canvas, x, y, span) {
+      let w = canvas.clientWidth,
+        h = canvas.clientHeight,
+        scale =
+          canvas === main
+            ? Math.min((w - 14) / (right - left), (h - 14) / (topY - bottom))
+            : Math.min(w, h) / span;
+      let d = Math.min(devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) {
+        canvas.width = Math.round(w * d);
+        canvas.height = Math.round(h * d);
+      }
+      let c = canvas.getContext("2d");
+      c.setTransform(d, 0, 0, d, 0, 0);
+      return { w, h, c, s: scale, X: (v) => w / 2 + (v - x) * scale, Y: (v) => h / 2 - (v - y) * scale };
+    }
+    function draw(v, mini, z) {
+      let { w, h, c, s, X, Y } = v;
+      function rect(x, y, a, b, color) {
+        c.fillStyle = color;
+        c.fillRect(X(x), Y(y + b), a * s, b * s);
+      }
+      function dot(x, y, r, fill, edge, l = 1) {
+        c.beginPath();
+        c.arc(x, y, r, 0, Math.PI * 2);
+        c.fillStyle = fill;
+        c.fill();
+        if (edge) {
+          c.lineWidth = l;
+          c.strokeStyle = edge;
+          c.stroke();
+        }
+      }
+      function line(x, y, a, b, color, l) {
+        c.beginPath();
+        c.moveTo(X(x), Y(y));
+        c.lineTo(X(a), Y(b));
+        c.strokeStyle = color;
+        c.lineWidth = l;
+        c.stroke();
+      }
+      c.fillStyle = "#e4ebdf";
+      c.fillRect(0, 0, w, h);
+      for (let g of [D.sidewalk, 0])
+        for (let [x, y, a, b] of D.roads)
+          rect(x - a / 2 - g, y - b / 2 - g, a + 2 * g, b + 2 * g, g ? "#faf8f0" : "#c3ced2");
+      c.setLineDash([Math.max(3, s * 1.8), Math.max(3, s * 1.5)]);
+      for (let [x, y, a, b] of D.roads)
+        if (a < b) line(x, y - b / 2, x, y + b / 2, "#f4f6f2", 1);
+        else line(x - a / 2, y, x + a / 2, y, "#f4f6f2", 1);
+      c.setLineDash([]);
+      if (!mini) {
+        for (let sign of [-1, 1])
+          for (let x = -5; x <= 5; x++) rect(x - 0.27, sign * 9 - 1.65, 0.54, 3.3, "#ffffff97");
+        for (let i = -4; i <= 4; i++) rect(8.4, i - 0.27, 3.2, 0.54, "#ffffff97");
+      }
+      for (let [a, b, l, r, height] of D.wings) {
+        rect(a + 0.7, l - 0.9, b - a, r - l, "#b6c2b6");
+        rect(a, l, b - a, r - l, "#a7b3b6");
+        rect(a + 0.45, l + 0.45, b - a - 0.9, r - l - 0.9, "#d1d9d9");
+      }
+      for (let [x, y] of D.trees)
+        if (X(x) > -8 && X(x) < w + 8 && Y(y) > -8 && Y(y) < h + 8)
+          dot(X(x), Y(y), Math.max(0.8, 0.25 * s), "#85a684");
+      for (let [name, x, y] of D.bs) {
+        c.save();
+        c.translate(X(x), Y(y));
+        c.rotate(Math.PI / 4);
+        c.fillStyle = "#7957b6";
+        c.fillRect(-4, -4, 8, 8);
+        c.restore();
+        c.font = "bold 11px system-ui";
+        c.fillStyle = "#543887";
+        c.fillText(name, X(x) + 6, Y(y) - 4);
+      }
+      for (let panel of D.panels.slice(0, 3)) {
+        const [[ax, ay], [bx, by]] = panel;
+        line(ax, ay, bx, by, "#009dc0", mini ? 1.5 : 3);
+      }
+      let counts = [0, 0, 0, 0],
+        ueCount = 0;
+      for (let a of D.agents) {
+        let p = at(a, t);
+        if (!p) continue;
+        let [x, y, yaw] = p,
+          [k, ue, start] = a;
+        counts[k]++;
+        if (ue) ueCount++;
+        if (X(x) < -s * 4 || X(x) > w + s * 4 || Y(y) < -s * 4 || Y(y) > h + s * 4) continue;
+        let color = colors[k],
+          r = mini ? 2.1 : Math.max(3, 0.23 * s);
+        c.beginPath();
+        for (let i = 0; i <= 8; i++) {
+          let q = at(a, Math.max(start, t - (8 - i) * (mini ? 340 : 115)));
+          c.lineTo(X(q[0]), Y(q[1]));
+        }
+        c.lineCap = "round";
+        c.lineWidth = mini ? 1.55 : 2.4;
+        c.strokeStyle = color + "69";
+        c.stroke();
+        c.save();
+        c.translate(X(x), Y(y));
+        c.rotate(-yaw);
+        if (k === 3) {
+          let length = Math.max(7, 4.63 * s),
+            width = Math.max(3.6, 1.78 * s);
+          c.beginPath();
+          c.roundRect(-length / 2, -width / 2, length, width, width * 0.22);
+          c.fillStyle = color;
+          c.fill();
+          c.strokeStyle = "white";
+          c.lineWidth = 0.7;
+          c.stroke();
+          if (!mini) {
+            c.fillStyle = "#b5d7fa";
+            c.fillRect(-length * 0.24, -width * 0.38, length * 0.46, width * 0.76);
+            c.fillStyle = "#ffffff";
+            c.fillRect(length * 0.39, -width * 0.27, length * 0.047, width * 0.54);
+          }
+        } else if (k === 2 && !mini) {
+          c.fillStyle = "#754523";
+          c.beginPath();
+          c.roundRect(-0.875 * s, -0.1 * s, 1.75 * s, 0.2 * s, 0.1 * s);
+          c.fill();
+          dot(0, 0, r + 1, color, "#fff");
+        } else dot(0, 0, r, color, "#fff", 0.75);
+        if (ue) {
+          c.beginPath();
+          c.arc(0, 0, r + 2, 0, Math.PI * 2);
+          c.strokeStyle = "#c22179";
+          c.lineWidth = 1.65;
+          c.stroke();
+        }
+        c.restore();
+      }
+      if (mini) {
+        let a = z.w / z.s,
+          b = z.h / z.s;
+        c.strokeStyle = "#163e39";
+        c.lineWidth = 1.5;
+        c.strokeRect(X(pos[0] - a / 2), Y(pos[1] + b / 2), a * s, b * s);
+        labels.forEach((q, i) => {
+          if (i < 4) q.textContent = counts[i];
+        });
+        el("count").textContent = "在场 " + counts.reduce((a, b) => a + b) + " / " + D.agents.length;
+        el("ues").textContent = ueCount;
+      }
+      c.fillStyle = "#243e42";
+      c.font = "bold 11px system-ui";
+      let len = mini ? 30 : area < 12 ? 1 : area < 60 ? 5 : 10;
+      c.fillRect(13, h - 13, len * s, 2);
+      c.fillRect(13, h - 16, 1.5, 5);
+      c.fillRect(12 + len * s, h - 16, 1.5, 5);
+      c.fillText(len + " m", 13, h - 20);
+      c.fillText("↑ N", w - 32, 20);
+    }
+    function render() {
+      whole = view(main, centerX, centerY, 0);
+      let z = view(detail, ...pos, area);
+      draw(whole, true, z);
+      draw(z, false);
+      el("clock").textContent = (t / 1000).toFixed(3) + " / " + D.duration / 1000 + " s";
+      seek.value = t;
+      el("play").textContent = go ? "暂停" : "播放";
+    }
+    function focusAt(x, y, a, title) {
+      pos = [x, y];
+      area = a;
+      el("title").textContent = title;
+      render();
+    }
+    // Local scenes should open on their actual tracks. Use the junction for site-wide crowds.
+    function resetView() {
+      let ax = Infinity,
+        ay = Infinity,
+        bx = -Infinity,
+        by = -Infinity;
+      function include(x, y) {
+        ax = Math.min(x, ax);
+        ay = Math.min(y, ay);
+        bx = Math.max(x, bx);
+        by = Math.max(y, by);
+      }
+      for (const a of D.agents) for (const p of a[4]) include(p[0], p[1]);
+      for (const panel of D.panels) for (const p of panel) include(p[0], p[1]);
+      let span = Math.max(bx - ax, by - ay);
+      if (span < 100 && D.agents.length)
+        focusAt(
+          (ax + bx) / 2,
+          (ay + by) / 2,
+          Math.max(6, span * 1.4 + 3),
+          D.panels.length ? "玻璃候车亭" : "轨迹区域",
+        );
+      else focusAt(0, 0, 36, "中心路口");
+    }
+    el("focus").onclick = resetView;
+    el("home").onclick = () => focusAt(0, 0, 34, "中心路口");
+    el("north").onclick = () => focusAt(-4, 147, 78, "北侧人群");
+    el("south").onclick = () => focusAt(2, -118, 72, "南段车流");
+    main.onclick = (e) => {
+      let r = main.getBoundingClientRect();
+      focusAt(
+        centerX + (e.clientX - r.left - whole.w / 2) / whole.s,
+        centerY - (e.clientY - r.top - whole.h / 2) / whole.s,
+        44,
+        "局部放大",
+      );
+    };
+    el("play").onclick = () => {
+      go = !go;
+      if (t >= D.duration) t = 0;
+      last = performance.now();
+      render();
+    };
+    el("reset").onclick = () => {
+      t = 0;
+      go = true;
+      last = performance.now();
+      render();
+    };
+    seek.oninput = () => {
+      t = Number(seek.value);
+      go = false;
+      render();
+    };
+    function tick(now) {
+      if (go) {
+        t = (t + Math.min(90, now - last) * Number(el("speed").value)) % D.duration;
+        render();
+      }
+      last = now;
+      requestAnimationFrame(tick);
+    }
+    detail.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        area = Math.max(4, Math.min(180, area * Math.exp(e.deltaY * 0.001)));
+        render();
+      },
+      { passive: false },
+    );
+    detail.onclick = (e) => {
+      const r = detail.getBoundingClientRect(),
+        scale = Math.min(r.width, r.height) / area;
+      focusAt(
+        pos[0] + (e.clientX - r.left - r.width / 2) / scale,
+        pos[1] - (e.clientY - r.top - r.height / 2) / scale,
+        Math.max(4, area * 0.68),
+        "局部放大",
+      );
+    };
+    resetView();
+    new ResizeObserver(render).observe(main);
+    requestAnimationFrame(tick);
+  </script>
+</html>
