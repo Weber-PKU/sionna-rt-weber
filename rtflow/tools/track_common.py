@@ -16,26 +16,77 @@ def window(info: dict):
                                    "keep_ms", "diffuse_discovery_ms")}
 
 
+def _found_keys(tab: dict):
+    """(keys, chain index) of every found tick, sorted: key = chain * 2^32 + tick. The ticks of a chain are stored in
+    discovery order (ascending), so keys are sorted and one searchsorted answers "a found tick in [lo, hi]" for every
+    chain at once. Cached in the table."""
+    if "_fkeys" not in tab:
+        ip = np.asarray(tab["found_indptr"], np.int64)
+        ch = np.repeat(np.arange(len(ip) - 1, dtype=np.int64), np.diff(ip))
+        keys = (ch << 32) + np.asarray(tab["found_ticks"], np.int64)
+        if len(keys) > 1 and (np.diff(keys) < 0).any():                     # not expected; keep the rule exact anyway
+            keys = np.sort(keys)
+        tab["_fkeys"] = keys
+    return tab["_fkeys"]
+
+
+class _Cursor:
+    """Per chain, the index of its first found tick >= lo, for a lower bound lo that mostly grows (ticks in order): one
+    searchsorted when lo goes back, else a few vectorised steps forward. Answers "a found tick in [lo, hi]"."""
+
+    def __init__(self, tab: dict):
+        self.ft = np.asarray(tab["found_ticks"], np.int64)
+        ip = np.asarray(tab["found_indptr"], np.int64)
+        self.end = ip[1:]
+        self.ptr, self.lo = None, None
+        self.c = np.arange(len(ip) - 1, dtype=np.int64)
+        self.tab = tab
+
+    def found_in(self, lo: int, hi: int) -> np.ndarray:
+        if self.ptr is None or lo < self.lo:
+            keys = _found_keys(self.tab)
+            self.ptr = np.searchsorted(keys, (self.c << 32) + lo, side="left")
+        else:
+            live = np.nonzero(self.ptr < self.end)[0]
+            while len(live):
+                step = self.ft[self.ptr[live]] < lo
+                if not step.any():
+                    break
+                live = live[step]
+                self.ptr[live] += 1
+                live = live[self.ptr[live] < self.end[live]]
+        self.lo = lo
+        ok = self.ptr < self.end
+        out = np.zeros(len(ok), bool)
+        out[ok] = self.ft[self.ptr[ok]] <= hi
+        return out
+
+
+def _found_in(tab: dict, lo, hi, which: str = "keep") -> np.ndarray:
+    """Per chain: a found tick in [lo, hi]; one cursor per kind of query (`which`), cached in the table."""
+    key = f"_cursor_{which}"
+    if key not in tab:
+        tab[key] = _Cursor(tab)
+    return tab[key].found_in(int(lo), int(hi))
+
+
 def solved_set_rule(tab: dict, t: int, w: dict):
     """Chains solved at tick t: a found tick in [t - keep_ms, D_t], D_t the first discovery >= t + lookahead_ms (or the
-    last of the window). Returns the mask over the chain table and D_t."""
+    last of the window). Returns the mask over the chain table and D_t. (Vectorised 2026-12-20; same mask as the
+    per-chain loop it replaces, checked on the pilot run.)"""
     t0, t1, D1, LA, KEEP = w["start_ms"], w["stop_ms"], w["discovery_ms"], w["lookahead_ms"], w["keep_ms"]
     Dt = min(t0 + math.ceil((t + LA - t0) / D1) * D1, t1)
-    ip, ft = tab["found_indptr"], tab["found_ticks"]
-    out = np.zeros(len(tab["ue"]), bool)
-    for j in range(len(out)):
-        f = ft[ip[j]:ip[j + 1]]
-        out[j] = bool(((f >= t - KEEP) & (f <= Dt)).any())
-    return out, Dt
+    if t - KEEP > Dt:
+        return np.zeros(len(tab["ue"]), bool), Dt
+    return _found_in(tab, t - KEEP, Dt), Dt
 
 
 def diffuse_active(tab: dict, t: int, w: dict) -> np.ndarray:
     """Diffuse chains solved at tick t (as track_run's preview): static ones by the solved-set rule and first found no
     later than t + keep_ms; chains touching an agent only if the diffuse launch at floor(t / spacing) found them."""
     act, _ = solved_set_rule(tab, t, w)
-    ip, ft = tab["found_indptr"], tab["found_ticks"]
     near = t // w["diffuse_discovery_ms"] * w["diffuse_discovery_ms"]
-    dyn_ok = np.array([near in ft[ip[j]:ip[j + 1]] for j in range(len(act))], bool)
+    dyn_ok = _found_in(tab, near, near, which="near")
     return act & np.where(tab["dyn"], dyn_ok, tab["first_ms"] <= t + w["keep_ms"])
 
 

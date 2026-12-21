@@ -121,19 +121,34 @@ class TrackRun:
         start = self.run["time"]["start_ms"] + (tick - self.run["time"]["start_ms"]) // self.block_ms * self.block_ms
         key = ("block", station, start)
         if key not in self._cache:
-            z = np.load(self.dir / "paths" / station / f"{start:07d}.npz")
+            z = np.load(self.dir / "paths" / station / f"{start:07d}.npz")     # lazy: arrays are read when asked for
             if str(z["format"]) != BLOCK_FORMAT:
                 raise ValueError(f"block format {z['format']}")
-            self._cache = {k: v for k, v in self._cache.items() if k[0] != "block"}    # keep one block in memory
-            self._cache[key] = {k: z[k] for k in z.files}
+            for k in [k for k in self._cache if k[0] == "block"]:                # keep one block file open
+                self._cache.pop(k).close()
+            self._cache[key] = z
         return self._cache[key]
 
     def link_store(self, link_id: int, n: int, tick: int) -> dict | None:
-        """Decoded store (rtlib.trackstore form) of a link and pass for the block holding `tick`."""
+        """Decoded store (rtlib.trackstore form) of a link and pass for the block holding `tick`; the last few decoded
+        (link, pass, block) are kept, so reading tick after tick decodes each block once."""
+        l = self._link[link_id]
+        start = self.run["time"]["start_ms"] + (tick - self.run["time"]["start_ms"]) // self.block_ms * self.block_ms
+        key = ("store", link_id, n, start)
+        if key in self._cache:
+            return self._cache[key]
+        st = self._link_store(link_id, n, tick)
+        stores = [k for k in self._cache if k[0] == "store"]
+        for k in stores[:max(0, len(stores) - 7)]:                            # keep at most 8 decoded stores
+            del self._cache[k]
+        self._cache[key] = st
+        return st
+
+    def _link_store(self, link_id: int, n: int, tick: int) -> dict | None:
         l = self._link[link_id]
         b = self.block(l["station"], tick)
         pre = f"p{n}_l{link_id}_"
-        enc = {k[len(pre):]: v for k, v in b.items() if k.startswith(pre)}
+        enc = {k[len(pre):]: b[k] for k in b.files if k.startswith(pre)}        # only this link's arrays
         if not enc:
             return None
         enc["tau_ref"] = np.array(l["tau_ref_s"])

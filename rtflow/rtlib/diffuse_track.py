@@ -125,11 +125,13 @@ def solve(solver, scene, pa: dict, sel: np.ndarray, rx_index: np.ndarray, sample
     vw = pa["vloc"][sel].astype(np.float64).copy()
     if dyn_ids and pose is not None:
         obs = pa["objects"][sel]
+        dyn = np.fromiter(dyn_ids.keys(), np.int64, len(dyn_ids))
         for d in range(vw.shape[1]):
-            for oid, ag in dyn_ids.items():
-                m = obs[:, d] == oid
-                if m.any():
-                    vw[m, d] = vw[m, d] @ rot_z(float(pose.yaw[ag])).T + np.asarray(pose.position[ag])
+            o = obs[:, d].astype(np.int64)
+            for oid in np.intersect1d(np.unique(o), dyn):            # only the agent objects these chains touch
+                m = o == oid
+                ag = dyn_ids[int(oid)]
+                vw[m, d] = vw[m, d] @ rot_z(float(pose.yaw[ag])).T + np.asarray(pose.position[ag])
     types = pa["types"][sel].astype(np.uint32)
     objs = np.where(pa["objects"][sel] < 0, 0, pa["objects"][sel]).astype(np.uint32)
     prims = np.where(pa["prims"][sel] < 0, 0, pa["prims"][sel]).astype(np.uint32)
@@ -144,13 +146,11 @@ def solve(solver, scene, pa: dict, sel: np.ndarray, rx_index: np.ndarray, sample
     # one solution per solved path (receiver, types, objects, points on a 1 mm grid; not triangles, so coplanar-slide
     # copies of one history merge): keep the lowest chain
     vkey = np.round(raw.vertices[rx, slot] * 1e3).astype(np.int64).reshape(len(rx), -1)
-    okey = [np.concatenate([[rx[i]], raw.types[rx[i], slot[i]].astype(np.int64),
-                            raw.objects[rx[i], slot[i]].astype(np.int64), vkey[i]]).tobytes() for i in range(len(rx))]
-    order = np.argsort(chn, kind="stable"); seen = set(); kept = []
-    for i in order:
-        if okey[i] not in seen:
-            seen.add(okey[i]); kept.append(i)
-    kept = np.sort(np.array(kept, np.int64))
+    K = np.concatenate([rx[:, None].astype(np.int64), raw.types[rx, slot].astype(np.int64),
+                        raw.objects[rx, slot].astype(np.int64), vkey], axis=1)
+    order = np.argsort(chn, kind="stable")
+    _, first = np.unique(K[order], axis=0, return_index=True)          # first of each key in chain order
+    kept = np.sort(order[first])
     out = {"chain": chn[kept], "a": raw.a[rx[kept], :, :, slot[kept]].astype(np.complex64),
            "tau": raw.tau[rx[kept], slot[kept]].astype(np.float64),
            "fd": raw.doppler[rx[kept], slot[kept]].astype(np.float64),
