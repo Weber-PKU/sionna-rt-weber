@@ -1,0 +1,40 @@
+count: 0
+5cdc7e0cedc42e99097ae6fd5f25aaba1f9bc698f30abb2e1ae0cf20988a5660  build2_a/drjit/libdrjit-core.so
+39ebde850c5b29177873738fc76ab09d208ff0349d200b08b060e1c0b4ab6e32  build2_b/drjit/libdrjit-core.so
+2f5f713cfdb816c3a70baa449afc1474cb578d4fa2f8871912e27a91c6efc8eb  /home/wwb/miniconda3/envs/sionna_weber/lib/python3.12/site-packages/drjit/libdrjit-core.so
+-rwxrwxr-x 1 wwb wwb 2371440 12月 20 05:25 /home/wwb/miniconda3/envs/sionna_weber/lib/python3.12/site-packages/drjit/libdrjit-core.so
+== build2_a/drjit/libdrjit-core.so
+SONAME/RUNPATH/NEEDED: libnanothread.so libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libdrjit-core.so $ORIGIN:/home/wwb/miniconda3/envs/drjit_build_env/lib 
+exported jit_ count: 29
+version needs: GLIBC_2.4 GLIBC_2.6 GLIBC_2.14 GLIBC_2.17 
+== build2_b/drjit/libdrjit-core.so
+SONAME/RUNPATH/NEEDED: libnanothread.so libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libdrjit-core.so $ORIGIN:/home/wwb/miniconda3/envs/drjit_build_env/lib 
+exported jit_ count: 29
+version needs: GLIBC_2.4 GLIBC_2.6 GLIBC_2.14 GLIBC_2.17 
+== /home/wwb/miniconda3/envs/sionna_weber/lib/python3.12/site-packages/drjit/libdrjit-core.so
+SONAME/RUNPATH/NEEDED: libnanothread.so libdl.so.2 libpthread.so.0 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6 libdrjit-core.so $ORIGIN 
+exported jit_ count: 29
+version needs: GLIBC_2.6 GLIBC_2.14 GLIBC_2.17 GLIBC_2.27 
+b == official: same exported jit_* set (29)
+a == official
+all-symbols diff lines: 375
+2,3d1
+< _fini
+< _init
+408,471c406,549
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE11_M_disjunctEPKc
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE11_M_is_localEv
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE12find_last_ofEcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE12find_last_ofEPKcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE12find_last_ofEPKcmm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE12find_last_ofERKS4_m
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13find_first_ofEcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13find_first_ofEPKcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13find_first_ofEPKcmm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13find_first_ofERKS4_m
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13get_allocatorEv
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE13_M_local_dataEv
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE15_M_check_lengthEmmPKc
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE16find_last_not_ofEcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE16find_last_not_ofEPKcm
+< _ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE16find_last_not_ofEPKcmm

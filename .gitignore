@@ -9,3 +9,4 @@ __pycache__/
 *.nsys-rep
 /*.pkl
 weber/dist/
+weber/drjit/dist/*.so

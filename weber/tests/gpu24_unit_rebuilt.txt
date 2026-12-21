@@ -1,0 +1,6 @@
+### weber path_solver
+37 passed in 1.91s
+### weber other
+116 passed in 14.26s
+### 221 pr97 tests
+================== 7 failed, 1 passed, 29 deselected in 1.70s ==================

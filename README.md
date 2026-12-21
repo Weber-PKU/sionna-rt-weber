@@ -1,95 +1,41 @@
-<!--
-SPDX-FileCopyrightText: Copyright (c) 2021-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-SPDX-License-Identifier: Apache-2.0
--->
-# Sionna RT: The Ray Tracing Package of Sionna&trade;
+# sionna-rt-weber
 
-[Sionna RT](https://nvlabs.github.io/sionna-rt) is the stand-alone ray tracing package of the [Sionna&trade; Library for Research
-on Communication Systems](https://github.com/NVlabs/sionna).
-It is built on top of [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) and is interoperable with
-[TensorFlow](https://www.tensorflow.org/), [PyTorch](https://pytorch.org/), and [JAX](https://jax.readthedocs.io/en/latest/index.html).
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms. It adds two things to upstream:
 
-The official documentation can be found on the [Sionna
-website](https://nvlabs.github.io/sionna/).
+1. **Correct edge diffraction.** It includes three upstream pull requests that are not yet merged:
+   - [#97](https://github.com/NVlabs/sionna-rt/pull/97): the wedge diffraction matrix in Kouyoumjian–Pathak form;
+   - [#90](https://github.com/NVlabs/sionna-rt/pull/90): diffraction behind wedges wider than 90°;
+   - [#103](https://github.com/NVlabs/sionna-rt/pull/103): faster path packing.
 
+   On a metal corner, the field matches a float64 reference to −42 dB NMSE; upstream 2.2.1 reaches −19.5 dB.
+2. **Path tracking** (weber.3). `PathSolver.evaluate_chains` re-solves known interaction chains on the scene as it is now, without launching rays. The channel of a moving scene then becomes continuous over time, and computing it at every millisecond becomes affordable.
 
-## Installation
+**→ [How path tracking works, and the recommended simulation flow](weber/TRACKING.md)**
 
-The recommended way to install Sionna RT is via pip:
+## Builds
 
-```
-pip install sionna-rt
-```
+| Tag | What it is |
+|---|---|
+| [`v2.2.1-weber.3`](../../releases/tag/v2.2.1-weber.3) | weber.2 + path tracking (latest; wheel and bundle in the release) |
+| `v2.2.1-weber.2` | 2.2.1 + PRs #97, #90, #103 |
+| `v2.2.1-weber.1` | 2.2.1 + PRs #97, #90 |
 
-Sionna RT has the same requirements as Mitsuba 3 and we refer to its
-[installation guide](https://mitsuba.readthedocs.io/en/stable/) for further information.
+Only the latest build has a release. Older builds can be built from their tags: `pip wheel --no-deps .` in a checkout of the tag.
 
-To run Sionna RT on CPU, [LLVM](https://llvm.org) is required by Dr.Jit.
-Please check the [installation instructions for the LLVM backend](https://drjit.readthedocs.io/en/latest/what.html#backends).
+Install into its own environment. It needs Python 3.12, mitsuba 3.9.1, drjit 1.5.0 and an NVIDIA driver of 570 or newer; driver 535–559 works with the patched drjit core in the release bundle.
 
-### Installation from source
-After to cloning the repository, you can install
-``sionna-rt`` by running the following command from within the repository's root directory:
-
-```
-pip install .
+```bash
+pip install --no-deps sionna_rt-2.2.1+weber.3-py3-none-any.whl
 ```
 
+## Where things are
 
-## Testing
-First, you need to install the test requirements by executing the
-following command from the repository's root directory:
+| Branch | Content |
+|---|---|
+| `weber/2.2.1` (this page) | the records: patch notes ([`weber/PATCHES.md`](weber/PATCHES.md)), the tracking guide and demo, checksums |
+| `weber/2.2.1-track` | the code of weber.3 |
+| `weber/2.2.1-pr103` | the code of weber.2 |
+| `pr90`, `pr97`, `pr103` | the upstream pull requests as merged here |
+| `main` | upstream `main`, for comparison |
 
-```
-pip install '.[test]'
-```
-
-The unit tests can then be executed by running ``pytest`` from within the
-``test`` folder.
-
-## Building the Documentation
-Install the requirements for building the documentation by running the following
-command from the repository's root directory:
-
-```
-pip install '.[doc]'
-```
-
-You might need to install [pandoc](https://pandoc.org) manually.
-
-You can then build the documentation by executing ``make html`` from within the ``doc`` folder.
-
-The documentation can then be served by any web server, e.g.,
-
-```
-python -m http.server --dir build/html
-```
-
-## For Developers
-
-The documentation of Sionna RT includes [developer guides](https://nvlabs.github.io/sionna/rt/developer/developer.html)
-explaining how to extend it with custom antenna patterns, radio materials, etc.
-
-Development requirements can be installed by executing from the repository's root directory:
-
-```
-pip install '.[dev]'
-```
-
-Linting of the code can be achieved by running ```pylint src/``` from the
-repository's root directory.
-
-## License and Citation
-
-Sionna RT is Apache-2.0 licensed, as found in the [LICENSE](https://github.com/nvlabs/sionna-rt/blob/main/LICENSE) file.
-
-If you use this software, please cite it as:
-```bibtex
-@software{sionna,
- title = {Sionna},
- author = {Hoydis, Jakob and Cammerer, Sebastian and {Ait Aoudia}, Fayçal and Nimier-David, Merlin and Maggi, Lorenzo and Marcus, Guillermo and Vem, Avinash and Keller, Alexander},
- note = {https://nvlabs.github.io/sionna/},
- year = {2022},
- version = {2.2.1}
-}
-```
+Upstream's README: [README_upstream.md](README_upstream.md). License: Apache-2.0, as upstream.
