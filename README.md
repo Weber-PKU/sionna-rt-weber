@@ -1,6 +1,6 @@
 # sionna-rt-weber
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)** ([v1.0.0](https://github.com/Weber-PKU/rt_viewer/releases/tag/v1.0.0)).
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)** ([v1.1.0](https://github.com/Weber-PKU/rt_viewer/releases/tag/v1.1.0)).
 
 ## Key features
 
