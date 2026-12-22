@@ -27,11 +27,14 @@ def scene_xml(version: str = "v04", detail: str = "simple", clutter: bool = True
 
 
 def load_campus(version: str = "v04", detail: str = "simple", clutter: bool = True, library_version: int = 1,
-                frequency_hz: float = 3.5e9, scattering: bool = True, root: Path | None = None, rt_dir: str = "rt"):
-    """(scene, {object: library entry}) with every surface bound to its library entry."""
+                frequency_hz: float = 3.5e9, scattering: bool = True, root: Path | None = None, rt_dir: str = "rt",
+                xml: Path | None = None):
+    """(scene, {object: library entry}) with every surface bound to its library entry. xml: load this file (the copy a
+    run keeps in scene/) instead of the site's export; version still names the binding."""
     import sionna.rt as rt
     from .materials import V03_BINDING
-    scene = rt.load_scene(str(scene_xml(version, detail, clutter, root=root, rt_dir=rt_dir)), merge_shapes=True)
+    src = Path(xml) if xml is not None else scene_xml(version, detail, clutter, root=root, rt_dir=rt_dir)
+    scene = rt.load_scene(str(src), merge_shapes=True)
     scene.frequency = frequency_hz
     lib = load_library(library_version)
     binding = V03_BINDING if version in ("v01", "v02", "v03") else {f"placeholder-{e}": e for e in lib["entries"]}

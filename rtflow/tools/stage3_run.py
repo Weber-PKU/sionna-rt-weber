@@ -11,8 +11,10 @@ Job file (JSON):
   guard (GuardConfig fields, optional), probes (path, relative to the site folder), bs (list of names, optional),
   max_probes_per_bs (optional), part [k, n] (optional: every n-th probe of each station, from the k-th),
   traj (optional list: only the probes of these stage-5 walks).
+  system (optional): {panel, ue} as rtlib.devices.ArraySpec fields (default: the 4 x 8 single-polarised panel and one V
+  antenna). The diffuse pass is traced with the panel's polarization, because it holds for that one only (LESSONS 16).
   A probe may carry ue_seed (stage-4 links: one UE orientation per user point for all its stations).
-Writes to <out>: meta.json, metrics.json (per probe), H.npy (complex64 [n, 14, 32], total channel at t = 0),
+Writes to <out>: meta.json, metrics.json (per probe), H.npy (complex64 [n, 14, ports], total channel at t = 0),
   raw/<bs>_pass<k>.npz/.json (RawPaths with interaction points: all paths of the first pass, the
   vertex_top["pass2"] strongest diffuse paths per link, default 2000; the diffuse pass in pack format 1 unless
   "pack": {"pass2": null}); raw/<bs>_pass3 when the job has a third pass.
@@ -74,7 +76,7 @@ def main():
 
     import yaml  # noqa: F401
     from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
-    from rtlib.devices import ISO_V, ISO_VH, PANEL_4x8_V
+    from rtlib.devices import ISO_VH
     from rtlib.materials import bind_materials, load_library
     from rtlib.metrics import omni_power, panel_metrics, propagation_metrics
     from rtlib.rawpaths import DIFFUSE, RawPaths
@@ -84,6 +86,7 @@ def main():
 
     if "diffraction_sampling_probability" in job:
         SBCandidateGenerator.DIFFRACTION_SAMPLING_PROBABILITY = float(job["diffraction_sampling_probability"])
+    panel, ue_ant, diff_ports = antennas(job)
     sc = job["scene"]
     scene, obj_entry = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True),
                                    job.get("library_version", 1), rt_dir=sc.get("rt_dir", "rt"))
@@ -138,17 +141,17 @@ def main():
             if len(runs) > 1:
                 r1.meta["batches"] = [x for r in runs for x in r.meta["batches"]]
             r1.save(out / "raw" / f"{name}_pass1", vertex_top=vtop.get("pass1"))
-            H = synthesize(r1, PANEL_4x8_V, o, ISO_V, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
+            H = synthesize(r1, panel, o, ue_ant, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
             parts.append(r1); tb["pass1_s"] = time.time() - t0; tb["pass1_batches"] = r1.meta["batches"]
         if job.get("pass2"):
             t0 = time.time()
             r2 = GuardedTracer(scene, TraceConfig(**job["pass2"]), guard).trace(
-                b["position"], o, pos, tx_ports=ISO_V, rx_ports=ISO_VH, tx_name=name)
+                b["position"], o, pos, tx_ports=diff_ports, rx_ports=ISO_VH, tx_name=name)
             if job.get("pass1"):                                   # first pass already holds the pure specular chains
                 r2 = r2.masked(r2.has_type(DIFFUSE))
             r2.save(out / "raw" / f"{name}_pass2", vertex_top=vtop.get("pass2", 2000),
                     pack=job.get("pack", {}).get("pass2", "compact"))       # pack format 1, every path kept
-            H2 = synthesize(r2, PANEL_4x8_V, o, ISO_V, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
+            H2 = synthesize(r2, panel, o, ue_ant, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
             H = H2 if H is None else H + H2
             parts.append(r2); tb["pass2_s"] = time.time() - t0; tb["pass2_batches"] = r2.meta["batches"]
         if job.get("pass3"):                                       # transmission through thin outdoor objects
@@ -168,7 +171,7 @@ def main():
             r3.meta["transmission"] = {**st3, "transmit_entries": list(entries)}
             r3.save(out / "raw" / f"{name}_pass3", vertex_top=vtop.get("pass3"))
             if r3.num_paths:
-                H3 = synthesize(r3, PANEL_4x8_V, o, ISO_V, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
+                H3 = synthesize(r3, panel, o, ue_ant, freqs, [0.0], ue_orientations=ue_ort).cpu().numpy()[:, 0]
                 H = H3 if H is None else H + H3
                 parts.append(r3)
             tb["pass3_s"] = time.time() - t0; tb["pass3_batches"] = batches3; tb["pass3_transmission"] = st3
@@ -176,7 +179,10 @@ def main():
         pv = [RawPaths(x.a[:, :, :1], x.tau, x.k_t, x.k_r, x.doppler, x.types, x.valid, x.meta, x.prims) for x in parts]
         merged = pv[0] if len(pv) == 1 else RawPaths.concat_paths(pv)
         m = propagation_metrics(merged)
-        pm = panel_metrics(H)
+        # panel metrics of the first user and station polarization; the codebook loss is defined for the 4 x 8 panel
+        M = panel.num_rows * panel.num_cols
+        pm = (panel_metrics(H[:, :, :M]) if (panel.num_rows, panel.num_cols) == (4, 8) else
+              {"panel_power_db": 10 * np.log10(np.maximum((np.abs(H[:, :, :M]) ** 2).mean((1, 2)), 1e-300))})
         for i, p in enumerate(pr):
             row = {"id": p["id"], "bs": name, "road": p["road"], "los_geom": p["los"], "d2d_m": p["d2d_m"]}
             row.update({k: p[k] for k in ("point", "class", "d3d_m") if k in p})
@@ -205,13 +211,23 @@ def main():
     print(f"done in {time.time() - t_start:.1f}s, GPU peak {mon.peak_mib} MiB", flush=True)
 
 
+def antennas(job):
+    """(panel, UE antenna, isotropic ports of the diffuse pass) of a job."""
+    from rtlib.devices import ISO_V, PANEL_4x8_V, ArraySpec
+    sy = job.get("system") or {}
+    panel = ArraySpec.from_dict({**PANEL_4x8_V.to_dict(), **sy.get("panel", {})})
+    ue = ArraySpec.from_dict({**ISO_V.to_dict(), **sy.get("ue", {})})
+    return panel, ue, ArraySpec(1, 1, pattern="iso", polarization=panel.polarization)
+
+
 def write_run_files(out: Path, job, scene, bound_materials, links, stations, code, sionna_rt, seconds, gpu_peak):
     """The index files of a self-contained RT run (RUN_FORMAT.md, format campus_rt.rt_run/1; with a third pass
     campus_rt.rt_run/2, RUN_FORMAT_2.md)."""
     import math
     import shutil
-    from rtlib.devices import ISO_V, ISO_VH, PANEL_4x8_V
+    from rtlib.devices import ISO_VH
     from rtlib.scene import scene_xml
+    panel, ue_ant, diff_ports = antennas(job)
     sc = job["scene"]
     src = scene_xml(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), rt_dir=sc.get("rt_dir", "rt"))
     (out / "scene").mkdir(exist_ok=True)
@@ -222,7 +238,7 @@ def write_run_files(out: Path, job, scene, bound_materials, links, stations, cod
     (out / "stations.json").write_text(json.dumps([
         {"name": b["name"], "position": b["position"], "orientation": b["orientation"],
          "azimuth_deg": math.degrees(b["orientation"][0]), "downtilt_deg": math.degrees(b["orientation"][1]),
-         "panel": PANEL_4x8_V.to_dict(), "traced_ports": {"pass1": ISO_VH.to_dict(), "pass2": ISO_V.to_dict(),
+         "panel": panel.to_dict(), "traced_ports": {"pass1": ISO_VH.to_dict(), "pass2": diff_ports.to_dict(),
                                                          **({"pass3": ISO_VH.to_dict()} if job.get("pass3") else {})}}
         for b in stations], indent=1))
     (out / "objects.json").write_text(json.dumps(
@@ -234,7 +250,8 @@ def write_run_files(out: Path, job, scene, bound_materials, links, stations, cod
         "scene": sc, "library_version": job.get("library_version", 1), "material_overrides": job.get("material_overrides"),
         "frequency_hz": 3.5e9, "pass1": job.get("pass1"), "pass2": job.get("pass2"),
         **({"pass3": job["pass3"]} if job.get("pass3") else {}), "vertex_top": job.get("vertex_top", {}),
-        "system": {"panel": PANEL_4x8_V.to_dict(), "ue": ISO_V.to_dict(), "num_prb": 106, "scs_hz": 15e3, "rbg_size": 8},
+        "complete": True,
+        "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(), "num_prb": 106, "scs_hz": 15e3, "rbg_size": 8},
         "links": len(links), "stations": [b["name"] for b in stations], "code_version": code, "sionna_rt": sionna_rt,
         "host": platform.node(), "seconds": seconds, "gpu_peak_mib": gpu_peak,
         "created": time.strftime("%Y-%m-%d %H:%M:%S %Z")}, indent=1, default=str))

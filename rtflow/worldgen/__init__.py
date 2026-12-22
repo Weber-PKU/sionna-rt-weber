@@ -55,8 +55,11 @@ class World:
     """All agents and UEs in ID order. The input time in ms is a scalar or an array."""
     kind = "generated"
 
-    def __init__(self, data, policy="random"):
+    def __init__(self, data, policy="random", parts=None):
+        """parts: the agent parts (as agent_parts() returns them) when the site's assets are not at hand, e.g. from a
+        run's own copy (tools/track_common.py run_world)."""
         self.policy = policy
+        self.parts = parts
         path = Path(data)
         self.meta = json.loads((path/"agents.json").read_text(encoding="utf-8"))
         self.agents, self.ues = self.meta["agents"], self.meta["ues"]
@@ -112,6 +115,8 @@ class World:
         return np.flatnonzero(mask).tolist(), s.position[mask], s.velocity[mask], s.orientation[mask]
 
     def agent_parts(self):
+        if self.parts is not None:
+            return self.parts
         assets = json.loads((__getattr__("ASSETS")/"assets.json").read_text())["assets"]
         return [dict(agent=a["id"], part=p["name"], name=f"agent{a['id']}__{p['name']}",
                      entry=p["material"], ply=str(__getattr__("ASSETS")/p["ply"]), aabb_center_m=p["aabb_center_m"])

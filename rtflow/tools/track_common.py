@@ -90,35 +90,29 @@ def diffuse_active(tab: dict, t: int, w: dict) -> np.ndarray:
     return act & np.where(tab["dyn"], dyn_ok, tab["first_ms"] <= t + w["keep_ms"])
 
 
-def check_inputs(run_dir, info):
-    """Re-solving loads the scene, library and world from the site folder: refuse when its scene or world
-    differ from the copies the run keeps (scene/, world/)."""
-    import hashlib
-    from pathlib import Path
-    from rtlib.scene import scene_xml
-    sc = info["scene"]
-    src = scene_xml(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), rt_dir=sc.get("rt_dir", "rt"))
-    h = lambda f: hashlib.sha256(Path(f).read_bytes()).hexdigest()
-    pairs = [(src, run_dir / "scene" / "scene.xml")] + [(f, run_dir / "scene" / f.name) for f in sorted(src.parent.glob("*.ply"))]
-    if info["world"]["spec"].get("kind") == "generated":
-        from worldgen import WORLDS
-        d = WORLDS / info["world"]["spec"]["id"] / "data"
-        pairs += [(d / "traj.npz", run_dir / "world" / "traj.npz"), (d / "agents.json", run_dir / "world" / "agents.json")]
-    bad = [str(b.relative_to(run_dir)) for a, b in pairs if not b.exists() or not Path(a).exists() or h(a) != h(b)]
-    if bad:
-        raise SystemExit(f"the site folder differs from the run's copies: {bad[:5]}; re-solve with the code "
-                         f"version of the run ({info.get('code_version')})")
+def run_world(R):
+    """The world of a run from the run's own copy (world/, scene/agents/), so a finished run needs no site folder."""
+    from rtlib.world import load_world
+    spec = R.run["world"]["spec"]
+    if spec.get("kind") != "generated" or not (R.dir / "world" / "traj.npz").exists():
+        return load_world(spec)                                       # test worlds: described by the spec itself
+    from worldgen import World
+    parts = [dict(agent=int(o["agent"]), part=o["part"], name=o["name"], entry=o["entry"],
+                  ply=str(R.dir / "scene" / "agents" / f"{o['part']}.ply"))
+             for _, o in sorted(R.objects.items(), key=lambda kv: int(kv[0])) if o.get("dynamic")]
+    parts.sort(key=lambda p: p["agent"])
+    return World(R.dir / "world", spec.get("ue_orientation", "random"), parts=parts)
 
 
 class Solving:
-    """Scene, agents, world and a PathSolver rebuilt from a run (sionna-rt 2.2.1+weber.3, GPU)."""
+    """Scene, agents, world and a PathSolver rebuilt from a run's own copies (sionna-rt 2.2.1+weber.3, GPU); only the
+    material library comes from rtflow, by the version the run names."""
 
     def __init__(self, R):
         import sionna.rt as rt
         from rtlib.materials import load_library
         from rtlib.scene import load_campus
         from rtlib.track import LiveIds
-        from rtlib.world import load_world
         from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
         import importlib.metadata as md
         info = R.run
@@ -127,10 +121,9 @@ class Solving:
             raise SystemExit(f"re-solving needs sionna-rt 2.2.1+weber.3; this environment has {have}")
         self.rt, self.R, self.info = rt, R, info
         sc = info["scene"]
-        check_inputs(R.dir, info)
         self.scene, _ = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True),
-                                    info["library_version"], rt_dir=sc.get("rt_dir", "rt"))
-        self.world = load_world(info["world"]["spec"])
+                                    info["library_version"], info["frequency_hz"], xml=R.dir / "scene" / "scene.xml")
+        self.world = run_world(R)
         self.agents = None
         if self.world.agent_parts():
             from rtlib.agents import AgentObjects
@@ -158,9 +151,12 @@ class Solving:
     def live_tab(self, tab: dict) -> dict:
         return {**tab, "objects": self.ids.live(tab["objects"]), "ue": tab["ue"].astype(np.int64)}
 
-    def solve_diffuse(self, station: dict, tab: dict, sel: np.ndarray, t: int, ps, uid, pos, vel) -> dict:
-        """The diffuse chains `sel` of a station at tick t (agents already posed): dt.solve with the station's real
-        orientation, V at the station, V/H upright at the UEs."""
+    def solve_diffuse(self, station: dict, tab: dict, sel: np.ndarray, t: int, ps, uid, pos, vel, tx_ports=None,
+                      orientation=None) -> dict:
+        """The diffuse chains `sel` of a station at tick t (agents already posed): dt.solve with isotropic ports of the
+        station's real polarization (tx_ports, default V) and orientation, V/H upright at the UEs. The scatterers are
+        geometry, so any polarization can be solved; the diffuse field is not linear in it (LESSONS 16), so it must be
+        solved for the one that is used."""
         from rtlib import diffuse_track as dt
         from rtlib.devices import ISO_V, ISO_VH
         rt, scene = self.rt, self.scene
@@ -168,9 +164,10 @@ class Solving:
             scene.remove(n)
         for n in list(scene.receivers):
             scene.remove(n)
-        scene.tx_array = ISO_V.to_sionna(); scene.rx_array = ISO_VH.to_sionna()
+        scene.tx_array = (tx_ports or ISO_V).to_sionna(); scene.rx_array = ISO_VH.to_sionna()
         scene.add(rt.Transmitter(name=station["name"], position=[float(v) for v in station["position"]],
-                                 orientation=[float(v) for v in station["orientation"]]))
+                                 orientation=[float(v) for v in (station["orientation"] if orientation is None
+                                                                         else orientation)]))
         for i, (p, v) in enumerate(zip(pos, vel)):
             scene.add(rt.Receiver(name=f"rx{i}", position=[float(x) for x in p], orientation=[0.0, 0.0, 0.0],
                                   velocity=[float(x) for x in v]))
