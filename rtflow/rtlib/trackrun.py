@@ -166,7 +166,11 @@ class TrackRun:
             st = self.link_store(link_id, n, tick)
             if st is None:
                 continue
-            m = st["kn_tick"] == tick
+            if "_order" not in st:                                 # rows by tick (chains ascending within one), once per block
+                st["_order"] = np.argsort(st["kn_tick"], kind="stable")
+                st["_ticks"] = st["kn_tick"][st["_order"]]
+            i, j = np.searchsorted(st["_ticks"], [tick, tick + 1])
+            m = st["_order"][i:j]
             ch = st["kn_chain"][m]
             tab = self.chains(l["station"], n)
             out["pass"].append(np.full(len(ch), n)); out["chain"].append(ch)
