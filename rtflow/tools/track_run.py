@@ -15,7 +15,8 @@ solution (missed_share).
 Job file (JSON): name, note, site, scene {version, detail, clutter, rt_dir}, library_version, sionna_rt,
 world (rtlib.world spec), window {start_ms, stop_ms}, stations (names; default all of stations_file), stations_file,
 ues (UE ids of the world to link; default all; the other carriers stay in the world as bodies),
-pass1, pass2, pass3 (optional, with transmit_entries), guard, discovery_ms (10), diffuse_discovery_ms (20),
+system (optional antennas, rtlib.devices.job_antennas; default 64 cross-polarised station ports and one
+cross-polarised user pair), pass1, pass2, pass3 (optional, with transmit_entries), guard, discovery_ms (10), diffuse_discovery_ms (20),
 keep_ms (1000), block_ms (1000), preview_ms (100), preview_top (500), diffuse_batch (4), miss_alarm (0.01).
 Resumes from state/ (written at every block end; monitor.jsonl is cut back to its length at that checkpoint).
 progress.json (rewritten at every block end): ticks done, seconds so far over all sessions, an estimate of the rest.
@@ -92,7 +93,7 @@ def main():
     import sionna.rt as rt
     from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
     from rtlib import diffuse_track as dt
-    from rtlib.devices import ISO_V, ISO_VH, PANEL_4x8_V
+    from rtlib.devices import ISO_VH, job_antennas
     from rtlib.materials import load_library
     from rtlib.scene import load_campus, scene_xml
     from rtlib.solver import GuardConfig, GuardedTracer, TraceConfig
@@ -100,6 +101,7 @@ def main():
     from rtlib.trackrun import FORMAT, PREVIEW_FORMAT, BlockWriter, save_chains, sha256
     from rtlib.world import load_world
 
+    panel, ue_ant, diff_ports = job_antennas(job)
     sc = job["scene"]; lib_v = job.get("library_version", 1)
     scene, obj_entry = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), lib_v,
                                    rt_dir=sc.get("rt_dir", "rt"))
@@ -182,8 +184,8 @@ def main():
         (out / "stations.json").write_text(json.dumps([
             {"name": b["name"], "position": b["position"], "orientation": b["orientation"],
              "azimuth_deg": math.degrees(b["orientation"][0]), "downtilt_deg": math.degrees(b["orientation"][1]),
-             "panel": PANEL_4x8_V.to_dict(),
-             "traced_ports": {"pass1": ISO_VH.to_dict(), "pass2": ISO_V.to_dict(),
+             "panel": panel.to_dict(),
+             "traced_ports": {"pass1": ISO_VH.to_dict(), "pass2": diff_ports.to_dict(),
                               **({"pass3": ISO_VH.to_dict()} if tr3 else {})},
              # passes 1 and 3 are traced upright at the station, the diffuse pass at its real orientation
              "traced_orientation": {"pass1": [0.0, 0.0, 0.0], "pass2": [float(x) for x in b["orientation"]],
@@ -202,7 +204,7 @@ def main():
            "preview_diffuse": {k: cfg[f"preview_diffuse_{k}"] for k in ("share", "max", "min")},
            "vary_seed": cfg["vary_seed"],
            "object_ids": "stable: rank of the object name",
-           "system": {"panel": PANEL_4x8_V.to_dict(), "ue": ISO_V.to_dict(), "num_prb": 106, "scs_hz": 15e3,
+           "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(), "num_prb": 106, "scs_hz": 15e3,
                       "rbg_size": 8},
            "stations": [b["name"] for b in stations], "ues": len(ue_ids), "ue_ids": [int(u) for u in ue_ids],
            "links": len(links),
@@ -266,7 +268,7 @@ def main():
             scene.remove(nme)
         for nme in list(scene.receivers):
             scene.remove(nme)
-        scene.tx_array = ISO_V.to_sionna(); scene.rx_array = ISO_VH.to_sionna()
+        scene.tx_array = diff_ports.to_sionna(); scene.rx_array = ISO_VH.to_sionna()
         scene.add(rt.Transmitter(name=b["name"], position=[float(v) for v in b["position"]],
                                  orientation=[float(v) for v in b["orientation"]]))
         for i, (p, v) in enumerate(zip(pos, vel)):
@@ -513,13 +515,14 @@ def main():
                         lk = np.array([link_of[(st, int(u))] for u in pa["ue"][r["chain"]]], np.int64)
                         # keep the strongest diffuse paths of each link until the omitted diffuse power is at most
                         # (1 - share) of the link's total power (first and third pass at the V transmit port, plus
-                        # diffuse), between min and max paths; count what other shares would need
-                        tot1 = {}
+                        # diffuse; per station port: V, or the mean of the two ports of a dual-polarised station), between
+                        # min and max paths; count what other shares would need
+                        tot1, two = {}, diff_ports.num_slants == 2
                         for n_, (lk1, r1) in pv.items():
-                            w1 = (np.abs(r1["a"][:, :, 0]) ** 2).sum(1)
+                            w1 = (np.abs(r1["a"]) ** 2).sum((1, 2)) / 2 if two else (np.abs(r1["a"][:, :, 0]) ** 2).sum(1)
                             for l_ in np.unique(lk1):
                                 tot1[int(l_)] = tot1.get(int(l_), 0.0) + float(w1[lk1 == l_].sum())
-                        w2 = (np.abs(r["a"]) ** 2).sum((1, 2))
+                        w2 = (np.abs(r["a"]) ** 2).sum((1, 2)) / diff_ports.num_slants
                         keep, sh, need = [], {}, {}
                         for l_ in np.unique(lk):
                             m = np.nonzero(lk == l_)[0]; o = m[np.argsort(-w2[m])]

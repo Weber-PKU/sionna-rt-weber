@@ -33,7 +33,7 @@ All numbers rest on one site (a university campus, scene v04) unless a standard 
 |---|---|---|
 | Carrier, bandwidth | 3.5 GHz, 106 PRBs at 15 kHz (19.08 MHz occupied, 20 MHz channel) | 3GPP TS 38.101-1 Table 5.3.2-1 |
 | Scheduling grid | RBG size 8 (14 RBGs) | 3GPP TS 38.214 Table 5.1.2.2.1-1, configuration 1 for 73–144 PRBs |
-| Base-station panel | 4 × 8, V polarisation, 0.5 λ spacing, TR 38.901 element pattern | 3GPP TR 38.901 Table 7.3-1 |
+| Base-station panel | 4 × 8, ±45° cross-polarised (64 ports), 0.5 λ spacing, TR 38.901 element pattern; the user has one ±45° pair. Default of new jobs since 2026-12-21; the job field `system` sets others (earlier jobs meant V at both ends) | 3GPP TR 38.901 Table 7.3-1 |
 | UE antenna | 1 × 1 V, isotropic; orientation uniform in [−π/2, π/2]³ per user | *site* (matches our scheduling simulator) |
 | Base-station height, UE height, minimum distance | 10 m, 1.5 m, 10 m (2D) | 3GPP TR 38.901 Table 7.4.1-1 (UMi street canyon) |
 | Downtilt | 10.3°: aimed at the ground 55 m ahead | the tilt of Sionna's UMi topology (L13) |

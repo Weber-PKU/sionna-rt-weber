@@ -11,7 +11,7 @@ from rtlib import exportspec as xs  # noqa: E402
 from track_export import strongest_layer  # noqa: E402
 
 ELEM = {"vertical_spacing": 0.5, "horizontal_spacing": 0.5}
-INFO = {"time": {"start_ms": 0, "stop_ms": 2000}, "pass_status": {"pass1": "tracked", "pass2": "scatterers"},
+INFO = {"frequency_hz": 3.5e9, "time": {"start_ms": 0, "stop_ms": 2000}, "pass_status": {"pass1": "tracked", "pass2": "scatterers"},
         "system": {"panel": {"num_rows": 4, "num_cols": 8, **ELEM, "pattern": "tr38901", "polarization": "V"},
                    "ue": {"num_rows": 1, "num_cols": 1, **ELEM, "pattern": "iso", "polarization": "V"}}}
 LINKS = [{"id": 2 * u + s, "station": "AB"[s], "ue": u} for u in range(3) for s in range(2)]
@@ -30,9 +30,9 @@ def test_strongest_layer_is_the_first_singular_direction():
 
 def test_defaults_and_dataset_order():
     p = plan()
-    assert p.shape == [2001, 14, 32] and p.diffuse == "none" and p.filters is None and len(p.links) == 6
+    assert p.shape == [2001, 14, 1, 32] and p.diffuse == "none" and p.filters is None and len(p.links) == 6
     d = plan(layout="dataset", settings={"bs": {"polarization": "cross"}, "ue": {"polarization": "cross"}})
-    assert d.shape == [4, 1000, 3, 14, 64] and len(d.ticks) == 2000     # the odd last tick belongs to no episode
+    assert d.shape == [4, 1000, 3, 14, 64] and plan(layout="dataset", user_ports="both", settings={"ue": {"polarization": "cross"}}).shape == [4, 1000, 3, 14, 2, 32] and len(d.ticks) == 2000     # the odd last tick belongs to no episode
     assert [e["station"] for e in d.episodes] == ["A", "A", "B", "B"] and [l["ue"] for l in d.users["B"]] == [0, 1, 2]
 
 

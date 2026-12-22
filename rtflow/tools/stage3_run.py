@@ -11,8 +11,8 @@ Job file (JSON):
   guard (GuardConfig fields, optional), probes (path, relative to the site folder), bs (list of names, optional),
   max_probes_per_bs (optional), part [k, n] (optional: every n-th probe of each station, from the k-th),
   traj (optional list: only the probes of these stage-5 walks).
-  system (optional): {panel, ue} as rtlib.devices.ArraySpec fields (default: the 4 x 8 single-polarised panel and one V
-  antenna). The diffuse pass is traced with the panel's polarization, because it holds for that one only (LESSONS 16).
+  system (optional): {panel, ue} as rtlib.devices.ArraySpec fields (default: the 4 x 8 panel with 64 cross-polarised
+  ports and one cross-polarised user pair). The diffuse pass is traced with the panel's polarization, because it holds for that one only (LESSONS 16).
   A probe may carry ue_seed (stage-4 links: one UE orientation per user point for all its stations).
 Writes to <out>: meta.json, metrics.json (per probe), H.npy (complex64 [n, 14, ports], total channel at t = 0),
   raw/<bs>_pass<k>.npz/.json (RawPaths with interaction points: all paths of the first pass, the
@@ -76,7 +76,7 @@ def main():
 
     import yaml  # noqa: F401
     from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
-    from rtlib.devices import ISO_VH
+    from rtlib.devices import ISO_VH, job_antennas
     from rtlib.materials import bind_materials, load_library
     from rtlib.metrics import omni_power, panel_metrics, propagation_metrics
     from rtlib.rawpaths import DIFFUSE, RawPaths
@@ -86,7 +86,7 @@ def main():
 
     if "diffraction_sampling_probability" in job:
         SBCandidateGenerator.DIFFRACTION_SAMPLING_PROBABILITY = float(job["diffraction_sampling_probability"])
-    panel, ue_ant, diff_ports = antennas(job)
+    panel, ue_ant, diff_ports = job_antennas(job)
     sc = job["scene"]
     scene, obj_entry = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True),
                                    job.get("library_version", 1), rt_dir=sc.get("rt_dir", "rt"))
@@ -211,23 +211,14 @@ def main():
     print(f"done in {time.time() - t_start:.1f}s, GPU peak {mon.peak_mib} MiB", flush=True)
 
 
-def antennas(job):
-    """(panel, UE antenna, isotropic ports of the diffuse pass) of a job."""
-    from rtlib.devices import ISO_V, PANEL_4x8_V, ArraySpec
-    sy = job.get("system") or {}
-    panel = ArraySpec.from_dict({**PANEL_4x8_V.to_dict(), **sy.get("panel", {})})
-    ue = ArraySpec.from_dict({**ISO_V.to_dict(), **sy.get("ue", {})})
-    return panel, ue, ArraySpec(1, 1, pattern="iso", polarization=panel.polarization)
-
-
 def write_run_files(out: Path, job, scene, bound_materials, links, stations, code, sionna_rt, seconds, gpu_peak):
     """The index files of a self-contained RT run (RUN_FORMAT.md, format campus_rt.rt_run/1; with a third pass
     campus_rt.rt_run/2, RUN_FORMAT_2.md)."""
     import math
     import shutil
-    from rtlib.devices import ISO_VH
+    from rtlib.devices import ISO_VH, job_antennas
     from rtlib.scene import scene_xml
-    panel, ue_ant, diff_ports = antennas(job)
+    panel, ue_ant, diff_ports = job_antennas(job)
     sc = job["scene"]
     src = scene_xml(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), rt_dir=sc.get("rt_dir", "rt"))
     (out / "scene").mkdir(exist_ok=True)

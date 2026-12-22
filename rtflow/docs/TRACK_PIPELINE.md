@@ -14,7 +14,7 @@ The tools live in `rtflow/` of sionna-rt-weber and run from inside a site folder
 | Check | server (GPU) | Acceptance checks, `check/SUMMARY.md` | `tools/track_check.py` |
 | Pack | server | Make the run folder a self-contained viewer project | `tools/pack_project.py` |
 | Fetch | server → local | Copy the project to `../rt_projects/<name>/` next to the site (`RT_PROJECTS` overrides) | `$RTFLOW/scripts/fetch_project.sh` |
-| Look, export | local (or server) | Open the project in the viewer; Run panel → Export (section 1a) | `rt_viewer/start_viewer.cmd`, `tools/track_export.py` |
+| Look, export | local (or server) | Open the project in the viewer; Export view (section 1a) | `rt_viewer/start_viewer.cmd`, `tools/track_export.py` |
 
 Start (from the site folder on the server, `~/campus_rt`; projects on the large disk when the SSD is short):
 
@@ -28,7 +28,7 @@ Fetch (local, Git Bash, from the site folder): `$RTFLOW/scripts/fetch_project.sh
 
 ## 1a. Export
 
-Open the project in the viewer, Run panel → Export: tick links, choose a time range and what to write. The page runs `tools/track_export.py`, or gives the commands that run it on the server that made the project. What an export holds: [EXPORT_FORMAT.md](EXPORT_FORMAT.md).
+Open the project in the viewer, Export: tick links, choose a time range and what to write. The page runs `tools/track_export.py`, or gives the commands that run it on the server that made the project. What an export holds: [EXPORT_FORMAT.md](EXPORT_FORMAT.md).
 
 The full diffuse pass needs a GPU, sionna-rt 2.2.1+weber.3, and a run with discovery ticks in its chain tables (runs from 2026-12-20 12:00 PST on). It is solved again from the run's own scene, world and scatterers, for any station polarization and orientation; no site folder is needed. Cost: about 0.5 s per link and tick for a station with about 1 M scatterers, plus under a minute to load. Without it: 6 ms per link and tick plus 0.07 ms per port. On the GPU type that made the run the result is exact; another type found 2,346 of 2,348 preview paths at −62 dB.
 

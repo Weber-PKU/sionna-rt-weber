@@ -191,7 +191,7 @@ def resolve_checks(R, run_dir, info, C, a, passes, stations, tm, power):
     t0, t1, BLK, PV, D1, LA, KEEP = tm
     import sionna.rt as rt
     from rtlib import diffuse_track as dt
-    from rtlib.devices import ISO_V, ISO_VH
+    from rtlib.devices import ISO_VH, ArraySpec
     from rtlib.materials import load_library
     from rtlib.scene import load_campus
     from rtlib.track import LiveIds, evaluate, set_devices
@@ -297,7 +297,7 @@ def resolve_checks(R, run_dir, info, C, a, passes, stations, tm, power):
             scene.remove(nme)
         for nme in list(scene.receivers):
             scene.remove(nme)
-        scene.tx_array = ISO_V.to_sionna(); scene.rx_array = ISO_VH.to_sionna()
+        scene.tx_array = ArraySpec.from_dict(st_pos[st]["traced_ports"]["pass2"]).to_sionna(); scene.rx_array = ISO_VH.to_sionna()
         b = st_pos[st]
         scene.add(rt.Transmitter(name=st, position=[float(v) for v in b["position"]], orientation=[float(v) for v in b["orientation"]]))
         for i, (p, v) in enumerate(zip(pos, vel)):

@@ -116,7 +116,7 @@ def readme(name, kind, note, info, prov, n_links) -> str:
     T = info.get("time") or {}
     what = (f"{(T['stop_ms'] - T['start_ms']) / 1000:g} s of a moving world, every path stored each millisecond"
             if kind == "tracked" else "users at fixed positions, one snapshot")
-    export = ("- **Export:** Run panel, Export: tick links, choose a time range; results go to `exports/` "
+    export = ("- **Export:** the Export view: tick links, choose a time range; results go to `exports/` "
               "(docs/EXPORT_FORMAT.md).\n" if kind == "tracked" else "")
     p, sc = info["system"]["panel"], prov["scene"]
     return f"""# {name}

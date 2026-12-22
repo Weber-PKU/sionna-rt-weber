@@ -45,11 +45,11 @@ The diffuse pass is solved (preview, export) at tick t over: chains on static ob
 
 Arrays `start_ms`, `stop_ms`, `station`, and per pass n and link l the arrays `p<n>_l<l>_<field>` of `rtlib.trackstore` (`encode` then `delta_encode`, every tick a knot): `chain` and `iv` (the chains and their on-intervals in this block), and per knot, sorted by chain then tick and delta-coded along each chain, `kn_chain`, `kn_tick`, `kn_lm` (16-bit log-magnitude, 0 = exact zero), `kn_ph` (16-bit phase, signed steps), `kn_tau` (steps of 1e-14 s from `tau_ref_s`), `kn_fd` (0.01 Hz), `kn_kt`, `kn_kr` (octahedral directions, 2 × int16). Integers are narrowed to the smallest type that holds them. `TrackRun.paths_at(link, tick)` returns the paths of a link at a tick with their chain-table rows.
 
-Coefficients are the ports of the traced arrays: first and third pass V/H at both ends, traced upright (orientation 0) at the station and at the UE; diffuse pass V at the station's real orientation, V/H upright at the UE. `stations.json` states this as `traced_orientation` per pass (runs from 2026-12-20 on; earlier runs follow the same rule without the field). The panel, UE pattern and orientation are applied on export (`rtlib.synth`), as in /3.
+Coefficients are the ports of the traced arrays: first and third pass V/H at both ends, traced upright (orientation 0) at the station and at the UE; diffuse pass at the station's real orientation with the ports of its real polarization (`traced_ports.pass2`: V in runs before 2026-12-21, ±45° by default since), V/H upright at the UE. `stations.json` states this as `traced_orientation` per pass (runs from 2026-12-20 on; earlier runs follow the same rule without the field). The panel, UE pattern and orientation are applied on export (`rtlib.synth`), as in /3.
 
 ## Preview (`preview/<bs>/<tick>.npz`, `format` = `campus_rt.rt_run/4:preview/1`)
 
-Per pass n present: `p<n>_link`, `p<n>_chain`, `p<n>_a`, `p<n>_tau`, `p<n>_k_t`, `p<n>_k_r`, `p<n>_points` (float32 [P, d, 3], world frame at that tick), `p<n>_types`, `p<n>_objects` (stable ids); `kept_power_share` (JSON: per pass and link, the power share of the kept paths). Pass 2 coefficients are for the diffuse ports (V at the station's real orientation, V/H at the UE).
+Per pass n present: `p<n>_link`, `p<n>_chain`, `p<n>_a`, `p<n>_tau`, `p<n>_k_t`, `p<n>_k_r`, `p<n>_points` (float32 [P, d, 3], world frame at that tick), `p<n>_types`, `p<n>_objects` (stable ids); `kept_power_share` (JSON: per pass and link, the power share of the kept paths). Pass 2 coefficients are for the diffuse ports (`traced_ports.pass2` at the station's real orientation, V/H at the UE).
 
 ## Monitor (`monitor.jsonl`)
 

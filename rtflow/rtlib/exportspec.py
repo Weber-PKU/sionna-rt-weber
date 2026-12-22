@@ -16,10 +16,12 @@ A request (JSON; every field optional, a missing or null field means the default
     settings    {bs: {num_rows, num_cols, vertical_spacing, horizontal_spacing, pattern, polarization, orientation_deg},
                 ue: {pattern, polarization, orientation_deg}, freq: {num_prb, scs_khz, rbg_size},
                 tau_ref: "absolute" | "los"} [as in the run]
-    layout      "links": one H_link<id>.npy [tick, frequency, port] per link;
-                "dataset": one <split>.pt with H [episode, tick, user, RBG, port], the training data layout of eiw_mac:
-                an episode is one station over episode_ms; a user with two ports is combined to one layer ["links"]
+    layout      "links": one H_link<id>.npy [tick, frequency, user port, station port] per link;
+                "dataset": one <split>.pt with H [episode, tick, user, RBG, station port], the training data layout of
+                eiw_mac: an episode is one station over episode_ms ["links"]
     episode_ms, split   dataset layout only [1000, "test"]
+    user_ports  dataset layout only: "combined" to one layer, or "both", which adds a user-port axis before the last
+                ["combined"]
 """
 from __future__ import annotations
 
@@ -28,16 +30,16 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .devices import ArraySpec
+from .devices import C0, ArraySpec
 
-FORMAT = "rtflow.export/1"
+FORMAT = "rtflow.export/2"
 CLASSES = ("los", "specular", "diffraction", "diffuse")
 DIFFUSE = ("none", "preview", "full")
 PATTERNS = ("iso", "dipole", "hw_dipole", "tr38901")
 POLARIZATIONS = ("V", "H", "VH", "cross")
 FIELDS = {"links", "t0_ms", "t1_ms", "step_ms", "channels", "paths", "freq", "diffuse", "filters", "settings", "layout",
-          "episode_ms", "split", "device"}
-PORT_ORDER = "UE slant major, then base-station slant, then panel element (row major), as rtlib.synth"
+          "episode_ms", "split", "user_ports", "device"}
+PORT_ORDER = "user port: slant; station port: slant, then panel element (column by column, top row first), as rtlib.synth"
 
 
 class ExportError(ValueError):
@@ -66,6 +68,19 @@ def classify(types) -> np.ndarray:
     return cls
 
 
+def facts(freqs, num_prb: int, scs_hz: float, rbg_size: int, bs: ArraySpec, ue: ArraySpec, carrier_hz: float) -> dict:
+    """The numbers a reader of the channel asks for first: grid, bandwidth, spacing, ports, element spacing."""
+    lam = C0 / carrier_hz
+    full, rest = divmod(num_prb, rbg_size)
+    return {"carrier_hz": carrier_hz, "wavelength_m": lam, "bandwidth_hz": num_prb * 12 * scs_hz, "prb_hz": 12 * scs_hz,
+            "scs_hz": scs_hz, "num_prb": num_prb, "rbg_size": rbg_size, "rbgs": full + (rest > 0),
+            "rbg_hz": rbg_size * 12 * scs_hz, "last_rbg_hz": (rest or rbg_size) * 12 * scs_hz,
+            "points": len(freqs), "spacing_hz": float(freqs[1] - freqs[0]) if len(freqs) > 1 else None,
+            "first_hz": float(freqs[0]), "last_hz": float(freqs[-1]),
+            "station_ports": bs.num_ports, "user_ports": ue.num_slants,
+            "element_spacing_m": [bs.vertical_spacing * lam, bs.horizontal_spacing * lam]}
+
+
 @dataclass
 class Plan:
     links: list                    # link records, by station then id
@@ -90,6 +105,8 @@ class Plan:
     users: dict = field(default_factory=dict)         # dataset: station -> link records in user order
     ticks_per_episode: int = 0
     split: str = "test"
+    user_ports: str = "combined"
+    carrier_hz: float = 3.5e9
     device: str = "cuda"
 
     @property
@@ -106,8 +123,15 @@ class Plan:
         """Shape of one channel array (per link, or of the dataset)."""
         if self.layout == "dataset":
             n = len(next(iter(self.users.values())))
-            return [len(self.episodes), self.ticks_per_episode, n, self.F, self.bs_array.num_ports]
-        return [len(self.ticks), self.F, self.K]
+            q = [self.ue_element.num_slants] if self.user_ports == "both" else []
+            return [len(self.episodes), self.ticks_per_episode, n, self.F, *q, self.bs_array.num_ports]
+        return [len(self.ticks), self.F, self.ue_element.num_slants, self.bs_array.num_ports]
+
+    @property
+    def axes(self) -> list:
+        if self.layout == "dataset":
+            return ["episode", "tick", "user", "RBG", *(["user port"] if self.user_ports == "both" else []), "station port"]
+        return ["tick", "frequency", "user port", "station port"]
 
     def bytes_h(self) -> int:
         n = 1 if self.layout == "dataset" else len(self.links)
@@ -115,7 +139,10 @@ class Plan:
 
     def summary(self) -> dict:
         return {"links": len(self.links), "ticks": len(self.ticks), "F": self.F, "K": self.K, "shape": self.shape,
-                "bytes_H": self.bytes_h(), "layout": self.layout, "diffuse": self.diffuse,
+                "axes": self.axes, "bytes_H": self.bytes_h(), "layout": self.layout, "diffuse": self.diffuse,
+                "channels": self.channels, "paths": self.paths, "step_ms": self.step_ms,
+                "facts": facts(self.freqs, self.num_prb, self.scs_hz, self.rbg_size, self.bs_array, self.ue_element,
+                               self.carrier_hz),
                 "stations": sorted({l["station"] for l in self.links})}
 
     def keep(self, types, objects, materials: dict) -> np.ndarray | None:
@@ -246,7 +273,9 @@ def plan(info: dict, links: list, stations: list, objects: dict, spec: dict) -> 
              bs_array=bs, bs_orientation=bs_ort, ue_element=ue,
              ue_orientation=_angles(su.get("orientation_deg"), "ue.orientation_deg"),
              tau_ref=_choice(S.get("tau_ref") or "absolute", "tau_ref", ("absolute", "los")),
-             layout=_choice(get("layout", "links"), "layout", ("links", "dataset")), device=get("device", "cuda"))
+             layout=_choice(get("layout", "links"), "layout", ("links", "dataset")), carrier_hz=float(info["frequency_hz"]),
+             user_ports=_choice(get("user_ports", "combined"), "user_ports", ("combined", "both")),
+             device=get("device", "cuda"))
     if p.filters and diffuse != "none" and "diffuse" not in p.filters["classes"]:
         p.diffuse = "none"                           # nothing of the diffuse pass would be kept
     if p.layout == "dataset":

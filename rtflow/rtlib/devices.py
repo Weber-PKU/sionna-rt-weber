@@ -55,6 +55,21 @@ ISO_VH = ArraySpec(1, 1, pattern="iso", polarization="VH")
 ISO_V = ArraySpec(1, 1, pattern="iso", polarization="V")
 
 
+PANEL_4x8_X = ArraySpec(4, 8, 0.5, 0.5, "tr38901", "cross")        # the current system: 64 ports, +-45 deg
+ISO_X = ArraySpec(1, 1, pattern="iso", polarization="cross")      # ... and a user with one +-45 deg pair
+
+
+def job_antennas(job: dict) -> tuple[ArraySpec, ArraySpec, ArraySpec]:
+    """(panel, UE antenna, isotropic ports of the diffuse pass) of a job. Its optional field "system" holds {panel, ue} as
+    ArraySpec fields over the current system (PANEL_4x8_X, ISO_X; jobs before 2026-12-21 without the field meant
+    PANEL_4x8_V and ISO_V). The diffuse pass is solved for the panel's polarization: it holds for that one only
+    (LESSONS 16)."""
+    sy = job.get("system") or {}
+    panel = ArraySpec.from_dict({**PANEL_4x8_X.to_dict(), **sy.get("panel", {})})
+    ue = ArraySpec.from_dict({**ISO_X.to_dict(), **sy.get("ue", {})})
+    return panel, ue, ArraySpec(1, 1, pattern="iso", polarization=panel.polarization)
+
+
 def wavelength(frequency_hz: float) -> float:
     return C0 / frequency_hz
 
