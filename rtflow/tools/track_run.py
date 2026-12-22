@@ -12,12 +12,13 @@ Monitor (monitor.jsonl, one line per discovery and station): the power share of 
 discovery found (new_share; alarm above `miss_alarm`) and, at discovery ticks, the launched paths missing from the
 solution (missed_share).
 
-Job file (JSON): name, note, site, scene {version, detail, clutter, rt_dir}, library_version, sionna_rt,
+Job file (JSON; every field, its default and the production settings: rtlib/jobspec.py; tools/job.py writes and checks
+one): name, note, site, scene {version, detail, clutter, rt_dir}, library_version, sionna_rt,
 world (rtlib.world spec), window {start_ms, stop_ms}, stations (names; default all of stations_file), stations_file,
 ues (UE ids of the world to link; default all; the other carriers stay in the world as bodies),
 system (optional antennas, rtlib.devices.job_antennas; default 64 cross-polarised station ports and one
-cross-polarised user pair), pass1, pass2, pass3 (optional, with transmit_entries), guard, discovery_ms (10), diffuse_discovery_ms (20),
-keep_ms (1000), block_ms (1000), preview_ms (100), preview_top (500), diffuse_batch (4), miss_alarm (0.01).
+cross-polarised user pair), pass1, pass2, pass3 (optional, with transmit_entries), guard, and the spacings of
+jobspec.TRACKED (discovery_ms, block_ms, preview_ms, ...).
 Resumes from state/ (written at every block end; monitor.jsonl is cut back to its length at that checkpoint).
 progress.json (rewritten at every block end): ticks done, seconds so far over all sessions, an estimate of the rest.
 Usage (from the site folder, sionna_weber3 env, GPU): python -s $RTFLOW/tools/track_run.py <job.json> <run_dir>
@@ -37,13 +38,12 @@ import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import code_version, site_root, site_version  # noqa: E402
+from rtlib import jobspec  # noqa: E402
+from rtlib.paths import code_version, site_id, site_root, site_version  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 sys.path.insert(0, str(CODE / "tools"))
 C = 299792458.0
-DEFAULTS = {"discovery_ms": 10, "diffuse_discovery_ms": 20, "lookahead_ms": 200, "keep_ms": 1000, "block_ms": 1000,
-            "preview_ms": 100, "vary_seed": True, "preview_diffuse_share": 0.999, "preview_diffuse_max": 5000, "preview_diffuse_min": 100,
-            "preview_top": 500, "diffuse_batch": 4, "miss_alarm": 0.01}
+DEFAULTS = jobspec.TRACKED
 
 
 def strict(o):
@@ -73,8 +73,19 @@ def top_rows(link, a, k):
     return (np.sort(np.concatenate(keep)) if keep else np.zeros(0, np.int64)), share
 
 
+def stations_of(job: dict) -> list[dict]:
+    """The stations: the job's stations_file (a links or probes file), else the site's links_v1.json, else its newest layout."""
+    f = ROOT / (job.get("stations_file") or f"channels/{site_id()}/links_v1.json")
+    if f.exists():
+        return json.loads(f.read_text())["base_stations"]
+    from rtlib.layout import base_stations, load_layout
+    return [{"name": b["name"], "position": b["position"].tolist(), "orientation": b["orientation"].tolist()}
+            for b in base_stations(load_layout(version=None))]
+
+
 def main():
-    job = json.loads(Path(sys.argv[1]).read_text())
+    job = jobspec.load(sys.argv[1], ROOT)
+    grid = jobspec.system(job)
     cfg = {**DEFAULTS, **{k: job[k] for k in DEFAULTS if k in job}}
     out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
     import importlib.metadata as md
@@ -104,11 +115,11 @@ def main():
     panel, ue_ant, diff_ports = job_antennas(job)
     sc = job["scene"]; lib_v = job.get("library_version", 1)
     scene, obj_entry = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), lib_v,
-                                   rt_dir=sc.get("rt_dir", "rt"))
+                                   grid["carrier_hz"], rt_dir=sc.get("rt_dir", "rt"))
     world = load_world(job["world"])
     t0_ms, t1_ms = int(job["window"]["start_ms"]), int(job["window"]["stop_ms"])
     assert t0_ms % PV == 0, "the window starts on a preview tick"
-    st_all = json.loads((ROOT / job.get("stations_file", "channels/campus_pku/links_v1.json")).read_text())["base_stations"]
+    st_all = stations_of(job)
     stations = [b for b in st_all if b["name"] in (job.get("stations") or [b["name"] for b in st_all])]
     guard = GuardConfig(**job.get("guard", {}))
     tr1 = GuardedTracer(scene, TraceConfig(**job["pass1"]), guard)
@@ -125,7 +136,7 @@ def main():
     agents = None
     if world.agent_parts():
         from rtlib.agents import AgentObjects
-        agents = AgentObjects(scene, world.agent_parts(), load_library(lib_v), 3.5e9)
+        agents = AgentObjects(scene, world.agent_parts(), load_library(lib_v), grid["carrier_hz"])
     dyn_ids = {int(o.object_id): int(ag) for o, ag in zip(agents.objs, agents.agent)} if agents is not None else {}
 
     # stable object ids: rank of the object's name (as tools/world_run.py)
@@ -191,8 +202,8 @@ def main():
              "traced_orientation": {"pass1": [0.0, 0.0, 0.0], "pass2": [float(x) for x in b["orientation"]],
                                     **({"pass3": [0.0, 0.0, 0.0]} if tr3 else {})}} for b in stations], indent=1))
         (out / "objects.json").write_text(json.dumps(objs, indent=1))
-    run = {"format": FORMAT, "name": job["name"], "note": job.get("note", ""), "site": job.get("site", "campus_pku"),
-           "scene": sc, "library_version": lib_v, "frequency_hz": 3.5e9,
+    run = {"format": FORMAT, "name": job["name"], "note": job.get("note", ""), "site": job.get("site") or site_id(),
+           "scene": sc, "library_version": lib_v, "frequency_hz": grid["carrier_hz"],
            "world": {"kind": world.kind, "ue_orientation": job["world"].get("ue_orientation", "random"),
                      "spec": job["world"]},
            "time": {"tick_s": 1e-3, "start_ms": t0_ms, "stop_ms": t1_ms, "solve_ms": 1, "discovery_ms": D1,
@@ -204,8 +215,8 @@ def main():
            "preview_diffuse": {k: cfg[f"preview_diffuse_{k}"] for k in ("share", "max", "min")},
            "vary_seed": cfg["vary_seed"],
            "object_ids": "stable: rank of the object name",
-           "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(), "num_prb": 106, "scs_hz": 15e3,
-                      "rbg_size": 8},
+           "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(),
+                      **{k: grid[k] for k in ("num_prb", "scs_hz", "rbg_size")}},
            "stations": [b["name"] for b in stations], "ues": len(ue_ids), "ue_ids": [int(u) for u in ue_ids],
            "links": len(links),
            "sionna_rt": have, "host": platform.node(),

@@ -1,17 +1,34 @@
-"""Continuous, conservative swept-volume tests for v04 and the shelter fixture."""
+"""Continuous, conservative swept-volume tests against the site's current scene (.rtsite) and the shelter fixture."""
 import json
 
 
 import numpy as np
 
 from rtlib.layout import check_roads, load_layout
+from rtlib.paths import site_footprints, site_id, site_scene
 from rtlib.scene import read_ply
 from . import ASSETS, DT, ROOT
 
 CLEAR = .1
 EPS = 1e-4
 TOP = 1.8
-SITE = ROOT/"modeling/campus_pku/v04"
+FIXTURE = "rt_shelter"                             # our test scene: the current one plus a glass shelter
+# Library entries that agents must not touch, and surfaces they must stay off; a world file may name its own
+# ("obstacles", "no_go"). A named file that is missing stops the generation: an obstacle is never skipped silently.
+OBSTACLES = ("brick_wall", "concrete_wall", "tree_wood", "concrete_ground", "street_clutter_metal", "architectural_metal",
+             "window_glass", "coated_glass")
+NO_GO = ("lawn_ground",)
+LEVELS = ("full", "simple")
+
+
+def scene_folder():
+    """modeling/<site>/<version>/ of the site's current scene."""
+    return ROOT/"modeling"/site_id()/site_scene()["version"]
+
+
+def base_scene(scene):
+    """The export variant (rt_dir) a world is checked against; the shelter fixture stands in the current scene."""
+    return site_scene()["rt_dir"] if scene == FIXTURE else scene
 
 
 def boxes(a, b):
@@ -73,8 +90,10 @@ def sweep(track, lengths, mount):
 
 
 class Clearance:
-    def __init__(self, scene):
-        self.layout = load_layout(version=2)
+    def __init__(self, scene, cfg=None):
+        cfg = cfg or {}
+        site_dir, base = scene_folder(), base_scene(scene)
+        self.layout = load_layout(version=cfg.get("layout_version"))
         check_roads(self.layout)
         ua = self.layout["user_area"]
         self.borders = np.array(list(ua["modelled_area"][k] for k in ("x", "y"))).T
@@ -88,34 +107,34 @@ class Clearance:
                 tri.extend(v[f])
             self.own[key] = np.array(tri)
             assert np.max(self.own[key][:, :, 2]) < TOP
-        site = json.loads((SITE/"site.json").read_text())
+        site = site_footprints()
         blocks = [[x, y, X, Y] for _, _, wings in site["wings"] for x, X, y, Y, *_ in wings]
-        static = [np.array(blocks), np.array(list(outside(ua)))]
-        levels = ["rt_t12/full", "rt_t12/simple"]
-        if scene == "rt_shelter":
-            levels.append("rt_shelter/simple")
+        obstacles = cfg.get("obstacles", OBSTACLES)
+        static = [np.array(x, float).reshape(-1, 4) for x in (blocks, list(outside(ua)))]
+        levels = [f"{base}/{k}" for k in cfg.get("levels", LEVELS)]
+        if scene == FIXTURE:
+            levels.append(f"{FIXTURE}/simple")
         for level in levels:
-            folder = SITE/level
-            for key in ("brick_wall", "concrete_wall", "tree_wood", "concrete_ground",
-                        "street_clutter_metal", "architectural_metal", "window_glass", "coated_glass"):
+            folder = site_dir/level
+            for key in obstacles:
                 path = folder/(key+".ply")
                 # Both levels must be present so a missing obstacle file fails closed.
                 v, f = read_ply(path)
                 static.append(projected(v[f]))
-        # Include the projection of each trunk cap to exclude the interior.
-        v, f = read_ply(SITE/"rt_t12/simple/tree_wood.ply")
-        base = v[f]
-        # Top caps are horizontal and above walking height. Their projections cover the axis.
-        caps = base[(base[:, :, 2].min(1) > TOP) & (np.ptp(base[:, :, 2], axis=1) == 0)]
-        static.append(boxes(caps[:, :, :2].min(1), caps[:, :, :2].max(1)))
+        if "tree_wood" in obstacles:
+            # Include the projection of each trunk cap to exclude the interior.
+            v, f = read_ply(site_dir/base/LEVELS[-1]/"tree_wood.ply")
+            wood = v[f]
+            # Top caps are horizontal and above walking height. Their projections cover the axis.
+            caps = wood[(wood[:, :, 2].min(1) > TOP) & (np.ptp(wood[:, :, 2], axis=1) == 0)]
+            static.append(boxes(caps[:, :, :2].min(1), caps[:, :, :2].max(1)))
         # Ground at z=0 supports the agents. Exclude planted beds separately.
-        v, f = read_ply(SITE/"rt_t12/full/lawn_ground.ply")
-        static.append(boxes(v[f, :2].min(1), v[f, :2].max(1)))
-        if scene == "rt_shelter":
-            obj = json.loads((ROOT/"channels/campus_pku/probes_shelter_v1.json").read_text())
+        for key in cfg.get("no_go", NO_GO):
+            v, f = read_ply(site_dir/base/cfg.get("levels", LEVELS)[0]/(key+".ply"))
+            static.append(boxes(v[f, :2].min(1), v[f, :2].max(1)))
+        if scene == FIXTURE:
+            obj = json.loads((ROOT/"channels"/site_id()/"probes_shelter_v1.json").read_text())
             static.append(projected(np.asarray(obj["fixture"]["quads"])))
-        elif scene != "rt_t12":
-            raise ValueError(scene)
         self.static = np.unique(np.vstack(static), axis=0)
         self.accepted = []
 

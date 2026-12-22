@@ -25,6 +25,7 @@ A request (JSON; every field optional, a missing or null field means the default
 """
 from __future__ import annotations
 
+import difflib
 import math
 from dataclasses import dataclass, field
 
@@ -33,12 +34,16 @@ import numpy as np
 from .devices import C0, ArraySpec
 
 FORMAT = "rtflow.export/2"
+INTERFACE = 2                 # what a caller may rely on (request fields, checks, exportlock); the RT viewer asks for a minimum
 CLASSES = ("los", "specular", "diffraction", "diffuse")
 DIFFUSE = ("none", "preview", "full")
 PATTERNS = ("iso", "dipole", "hw_dipole", "tr38901")
 POLARIZATIONS = ("V", "H", "VH", "cross")
 FIELDS = {"links", "t0_ms", "t1_ms", "step_ms", "channels", "paths", "freq", "diffuse", "filters", "settings", "layout",
           "episode_ms", "split", "user_ports", "device"}
+SETTINGS = {"bs": {"num_rows", "num_cols", "vertical_spacing", "horizontal_spacing", "pattern", "polarization", "orientation_deg"},
+            "ue": {"pattern", "polarization", "orientation_deg"}, "freq": {"num_prb", "scs_khz", "rbg_size"}}
+SCS_KHZ = (15, 30, 60, 120)
 PORT_ORDER = "user port: slant; station port: slant, then panel element (column by column, top row first), as rtlib.synth"
 
 
@@ -160,11 +165,27 @@ class Plan:
         return ok
 
 
-def _int(v, name, lo=None):
+def _known(d, known, where: str):
+    if not isinstance(d, dict):
+        raise ExportError(f"{where.rstrip('.') or 'the request'} must be an object")
+    for k in sorted(set(d) - set(known)):
+        near = difflib.get_close_matches(k, sorted(known), 1, 0.7)
+        raise ExportError(f"unknown field {where}{k}" + (f"; did you mean {near[0]}?" if near else ""))
+
+
+def _num(v, name, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        raise ExportError(f"{name} must lie in [{lo}, {hi}], got {v!r}")
+    return float(v)
+
+
+def _int(v, name, lo=None, hi=None):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or int(v) != v:
         raise ExportError(f"{name} must be an integer, got {v!r}")
     if lo is not None and v < lo:
         raise ExportError(f"{name} must be at least {lo}, got {v!r}")
+    if hi is not None and v > hi:
+        raise ExportError(f"{name} must be at most {hi}, got {v!r}")
     return int(v)
 
 
@@ -187,13 +208,16 @@ def _array(base: dict, over: dict, keys, what) -> ArraySpec:
     _choice(d["pattern"], f"{what}.pattern", PATTERNS)
     _choice(d["polarization"], f"{what}.polarization", POLARIZATIONS)
     for k in ("num_rows", "num_cols"):
-        d[k] = _int(d.get(k, 1), f"{what}.{k}", 1)
+        d[k] = _int(d.get(k, 1), f"{what}.{k}", 1, 64)
+    for k in ("vertical_spacing", "horizontal_spacing"):
+        d[k] = _num(d.get(k, 0.5), f"{what}.{k}", 0.01, 10)
     return ArraySpec.from_dict(d)
 
 
 def _filters(f, materials) -> dict | None:
     if not f:
         return None
+    _known(f, {"classes", "depths", "materials_off"}, "filters.")
     classes = f.get("classes")
     classes = list(CLASSES) if classes is None else [_choice(c, "filters.classes", CLASSES) for c in classes]
     depths = f.get("depths")
@@ -216,9 +240,7 @@ def material_names(objects: dict) -> dict:
 
 def plan(info: dict, links: list, stations: list, objects: dict, spec: dict) -> Plan:
     """Check a request against a run (its run.json, links, stations, objects) and resolve every default."""
-    unknown = sorted(set(spec) - FIELDS)
-    if unknown:
-        raise ExportError(f"unknown field {unknown[0]!r}")
+    _known(spec, FIELDS, "")
     tm = info["time"]
     lo, hi = int(tm["start_ms"]), int(tm["stop_ms"])
     get = lambda k, d: d if spec.get(k) is None else spec[k]
@@ -239,14 +261,17 @@ def plan(info: dict, links: list, stations: list, objects: dict, spec: dict) -> 
     sel = sorted((by_id[i] for i in set(ask)), key=lambda l: (order[l["station"]], l["id"]))
 
     S = spec.get("settings") or {}
+    _known(S, {*SETTINGS, "tau_ref"}, "settings.")
+    for k, known in SETTINGS.items():
+        _known(S.get(k) or {}, known, f"settings.{k}.")
     sb, su, sf = S.get("bs") or {}, S.get("ue") or {}, S.get("freq") or {}
     sysd = info.get("system") or {}
     bs = _array(sysd["panel"], sb, ("num_rows", "num_cols", "vertical_spacing", "horizontal_spacing", "pattern",
                                     "polarization"), "bs")
     ue = _array({**sysd["ue"], "num_rows": 1, "num_cols": 1}, su, ("pattern", "polarization"), "ue")
-    nprb = _int(sf.get("num_prb") or sysd.get("num_prb", 106), "freq.num_prb", 1)
-    scs = float(sf["scs_khz"]) * 1e3 if sf.get("scs_khz") else float(sysd.get("scs_hz", 15e3))
-    rbg = _int(sf.get("rbg_size") or sysd.get("rbg_size", 8), "freq.rbg_size", 1)
+    nprb = _int(sf.get("num_prb") or sysd.get("num_prb", 106), "freq.num_prb", 1, 275)
+    scs = float(_choice(sf["scs_khz"], "freq.scs_khz", SCS_KHZ)) * 1e3 if sf.get("scs_khz") else float(sysd.get("scs_hz", 15e3))
+    rbg = _int(sf.get("rbg_size") or sysd.get("rbg_size", 8), "freq.rbg_size", 1, 32)
     freq = _choice(get("freq", "rbg"), "freq", ("rbg", "prb"))
     diffuse = _choice(get("diffuse", "none"), "diffuse", DIFFUSE)
     bs_ort = _angles(sb.get("orientation_deg"), "bs.orientation_deg")

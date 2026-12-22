@@ -12,6 +12,12 @@ st=$(ssh "$host" "cat '$remote/STATUS'")
 case "$st" in DONE*) ;; *) echo "remote STATUS is '$st', not DONE"; exit 1;; esac
 ssh "$host" "tar -C '$(dirname "$remote")' -cf - '$name'" | tar -C "$dest_root" -xf -
 cd "$dest_root/$name"
-if [ -z "${PYTHON:-}" ]; then for c in C:/Users/Weber/.conda/envs/eiwmac/python.exe python3 python; do command -v "$c" > /dev/null 2>&1 && { PYTHON=$c; break; }; done; fi
+# the reader check needs a Python with numpy: $PYTHON, or the first one found that has it
+if [ -z "${PYTHON:-}" ]; then
+  for c in python3 python "$HOME"/.conda/envs/*/python.exe "$HOME"/.conda/envs/*/bin/python; do
+    "$c" -c "import numpy" > /dev/null 2>&1 && { PYTHON=$c; break; }
+  done
+fi
+[ -n "${PYTHON:-}" ] || { echo "copied, not checked: no Python with numpy found; set PYTHON and run tools/check_project.py"; exit 1; }
 "$PYTHON" -s "$here/../tools/check_project.py" .
 echo "fetched to $dest_root/$name"

@@ -1,7 +1,7 @@
 """Acceptance checks of a tracked world run (campus_rt.rt_run/4), run after tools/track_run.py (TRACK_PIPELINE.md).
 
 Writes <run>/check/check.json (every check with its value, criterion and verdict), <run>/check/series.npz (per link and
-ms: stored first/third-pass power at the V-V port and path count) and <run>/check/SUMMARY.md (the same, for people).
+ms: stored first/third-pass power at the V-V port, and for a V transmitter and both receive ports, and path count) and <run>/check/SUMMARY.md (the same, for people).
 
 Checks (criteria in TRACK_PIPELINE.md, section "Acceptance"):
   complete     run.json says complete; every block, chain table and preview file that the window needs exists
@@ -14,7 +14,7 @@ Checks (criteria in TRACK_PIPELINE.md, section "Acceptance"):
                quantisation; the chains of the rebuilt solved set that are valid but not stored carry no power
   diffuse      (GPU) at sampled preview ticks: the diffuse pass re-solved from the scatterer set equals the preview
 Usage (from the site folder; GPU checks need the sionna_weber3 env): python -s $RTFLOW/tools/track_check.py <run_dir> [--no-gpu]
-       [--samples 16] [--diffuse-samples 4]
+       [--samples 16] [--diffuse-samples 4] [--series]
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import numpy as np
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
 from rtlib.paths import site_root  # noqa: E402
-ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
+ROOT = site_root(required=False)   # the site (.rtsite); needed by the GPU checks only
 sys.path.insert(0, str(CODE / "tools"))
 from rtlib.trackrun import TrackRun, sha256  # noqa: E402
 
@@ -59,6 +59,7 @@ def main():
     ap.add_argument("--no-gpu", action="store_true")
     ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--diffuse-samples", type=int, default=4)
+    ap.add_argument("--series", action="store_true", help="only write check/series.npz again (no GPU), e.g. for a run checked before it held power_v")
     a = ap.parse_args()
     run_dir = Path(a.run)
     out = run_dir / "check"; out.mkdir(exist_ok=True)
@@ -106,6 +107,7 @@ def main():
     links = R.links
     nT = t1 - t0 + 1
     power = np.zeros((len(links), nT), np.float64)        # V-V port, first + third pass
+    power_v = np.zeros((len(links), nT), np.float64)      # V transmitter, both receive ports: the path gain of the viewer
     count = np.zeros((len(links), nT), np.int32)
     errs = []
     for st in stations:
@@ -131,6 +133,7 @@ def main():
                             errs.append(f"{st}/{b} link {l['id']} pass {n}: non-finite {f}")
                     pw = np.abs(s["kn_a"][:, 0, 0]) ** 2
                     np.add.at(power[l["id"]], tk - t0, pw)
+                    np.add.at(power_v[l["id"]], tk - t0, (np.abs(s["kn_a"][:, :, 0]) ** 2).sum(1))
                     np.add.at(count[l["id"]], tk - t0, 1)
     C["decode"] = {"value": {"errors": errs[:20], "n_errors": len(errs), "rows": int(count.sum())},
                    "criterion": "no error", "verdict": verdict(not errs)}
@@ -147,8 +150,13 @@ def main():
                                  "link_ticks_without_paths": int((~present).sum())},
                        "criterion": "information (real blockage switches give large steps; inspect the worst)",
                        "verdict": "info"}
-    np.savez_compressed(out / "series.npz", t0=t0, power_vv=power.astype(np.float32), count=count,
+    if a.series and errs:
+        sys.exit(f"not every block decodes, series.npz left as it was: {errs[0]}")
+    np.savez_compressed(out / "series.npz", t0=t0, power_vv=power.astype(np.float32), power_v=power_v.astype(np.float32), count=count,
                         link=np.array([l["id"] for l in links]))
+
+    if a.series:
+        return print(f"{info['name']}: check/series.npz written; pack the project again (tools/pack_project.py) to renew its checksums")
 
     # ---------------------------------------------------------------- monitor
     rows = [json.loads(x) for x in (run_dir / "monitor.jsonl").read_text().splitlines() if x.strip()]

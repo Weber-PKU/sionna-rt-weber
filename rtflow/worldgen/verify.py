@@ -13,7 +13,8 @@ from scipy.stats import truncnorm
 from rtlib.materials import load_library
 from rtlib.scene import audit_mesh, read_ply
 from . import ASSETS, ROOT, WORLDS, World, load_world
-from .check import Clearance, SITE
+from rtlib.paths import site_id
+from .check import FIXTURE, Clearance, base_scene, scene_folder
 from .generate import Builder, generate
 from .crowd import populate
 
@@ -73,7 +74,7 @@ def events():
     geom = Clearance("rt_t12")
     src = np.r_[geom.bs[2], 10.]
     tri = []
-    for ply in sorted((SITE/"rt_t12/simple").glob("*.ply")):
+    for ply in sorted((scene_folder()/base_scene(FIXTURE)/"simple").glob("*.ply")):
         v, f = read_ply(ply)
         tri.extend(v[f])
     tri = np.asarray(tri)
@@ -86,11 +87,11 @@ def events():
     blocked = times[[crosses(src, dst, body+p) for p in pos]]
     assert 1000 in blocked and blocked[0] > 0 and blocked[-1] < world.duration_ms
     print("station S blocked [ms]", blocked[0], blocked[-1], len(blocked))
-    fixture = json.loads((ROOT/"channels/campus_pku/probes_shelter_v1.json").read_text())
+    fixture = json.loads((ROOT/"channels"/site_id()/"probes_shelter_v1.json").read_text())
     panels = np.asarray(fixture["fixture"]["quads"])[:, [[0, 1, 2], [0, 2, 3]]]
     w = load_world("shelter")
     static = []
-    for ply in sorted((SITE/"rt_shelter/simple").glob("*.ply")):
+    for ply in sorted((scene_folder()/FIXTURE/"simple").glob("*.ply")):
         if ply.stem != "glass_shelter":
             v, f = read_ply(ply)
             static.extend(v[f])

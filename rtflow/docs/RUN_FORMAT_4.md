@@ -1,6 +1,6 @@
 # Tracked world run format (`campus_rt.rt_run/4`)
 
-A run of format `campus_rt.rt_run/4` holds one world window with every path tracked at 1 ms ([PATH_TRACKING.md](PATH_TRACKING.md), LESSONS 56–63). Formats /1 to /3 keep their meaning. Written by `tools/track_run.py` (sionna-rt 2.2.1+weber.3), read by `rtlib.trackrun.TrackRun`.
+A run of format `campus_rt.rt_run/4` holds one world window with every path tracked at 1 ms ([PATH_TRACKING.md](history/PATH_TRACKING.md), LESSONS 56–63). Formats /1 to /3 keep their meaning. Written by `tools/track_run.py` (sionna-rt 2.2.1+weber.3), read by `rtlib.trackrun.TrackRun`.
 
 What a run stores, and why:
 

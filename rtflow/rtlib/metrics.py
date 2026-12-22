@@ -33,6 +33,15 @@ def _eiw_code() -> Path:
     raise FileNotFoundError("eiwmac/csi_fb.py not found; set EIW_CODE")
 
 
+def v_port(a: np.ndarray, polarization: str, axis: int = 2) -> np.ndarray:
+    """Path coefficients for a V-polarised isotropic transmitter, the convention of every path gain we show: the V port of
+    a pass traced with V (or V and H). A diffuse pass traced with +-45 deg ports holds no V port and cannot be mixed into
+    one (LESSONS 16); its two slants are then taken with equal shares, sqrt(mean power), which keeps the power."""
+    a = np.moveaxis(np.asarray(a), axis, -1)
+    v = np.sqrt((np.abs(a) ** 2).mean(-1, keepdims=True)).astype(a.dtype) if polarization == "cross" else a[..., :1]
+    return np.moveaxis(v, -1, axis)
+
+
 def omni_power(raw: RawPaths) -> np.ndarray:
     """[n, p] power of each path for unpolarised isotropic antennas (0 for invalid paths)."""
     T = raw.a.shape[2]

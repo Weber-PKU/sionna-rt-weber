@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -11,10 +12,21 @@ from .devices import look_at_orientation
 from .paths import site_id, site_root
 
 
-def load_layout(site: str | None = None, version: int = 1, root: Path | None = None) -> dict:
+def newest_layout(site: str | None = None, root: Path | None = None) -> int:
+    """The highest k of the site's channels/<site>/layout_v<k>.yaml."""
+    root = site_root() if root is None else Path(root)
+    ks = [int(m[1]) for f in (root / f"channels/{site or site_id()}").glob("layout_v*.yaml") if (m := re.match(r"layout_v(\d+)$", f.stem))]
+    if not ks:
+        raise FileNotFoundError(f"no layout_v<k>.yaml in {root / 'channels' / (site or site_id())}")
+    return max(ks)
+
+
+def load_layout(site: str | None = None, version: int | None = 1, root: Path | None = None) -> dict:
+    """version None: the newest layout of the site."""
     import yaml
     root = site_root() if root is None else Path(root)
     site = site_id() if site is None else site
+    version = newest_layout(site, root) if version is None else version
     return yaml.safe_load((root / f"channels/{site}/layout_v{version}.yaml").read_text(encoding="utf-8"))
 
 
@@ -66,10 +78,12 @@ def _inside_buildings(pts: np.ndarray, site: dict, margin: float) -> np.ndarray:
 
 
 def check_roads(layout: dict, root: Path | None = None) -> None:
-    """The roads of the layout must equal the scene's roads list (layout_v2 user_area.roads_source)."""
+    """The roads of the layout must equal the scene's roads list when the layout names where that list is
+    (user_area.roads_source, a file with a line `roads=[...]`)."""
     import ast
-    import re
     ua = layout["user_area"]
+    if not ua.get("roads_source"):
+        return
     root = site_root() if root is None else Path(root)
     src = (root / ua["roads_source"]).read_text(encoding="utf-8")
     m = re.search(r"^roads=(\[.*\])$", src, re.M)

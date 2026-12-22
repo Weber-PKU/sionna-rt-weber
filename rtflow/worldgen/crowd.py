@@ -1,4 +1,4 @@
-"""Traffic proposals on the v04 grid, accepted only after continuous clearance checks."""
+"""Traffic proposals on the roads of the layout, accepted only after continuous clearance checks."""
 import numpy as np
 
 from . import STEP_MS, DT

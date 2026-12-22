@@ -1,6 +1,8 @@
 # Snapshot world: plan (revision 2, 2026-12-19)
 
-Plan by Research Expert, revised after two independent reviews (Sol and Helium, [review_261219](results/campus_pku/v04/world_sim/review_261219/README.md)); revision 1 is commit 9daba2c. **This round is a test round:** it proves every step of the chain (assets, motion, tracing, the three passes, storage, interpolation, continuity, viewer, export to the scheduler) on small cases. Production worlds come after the owner reviews the pilot. Section 9 lists what the owner decides now and what waits.
+> A record of December 2026, not kept up to date. The present flow is in [SIMULATION_FLOW.md](../SIMULATION_FLOW.md). Files it names under `results/` belong to our site, which is not public.
+
+Plan by Research Expert, revised after two independent reviews (Sol and Helium, review_261219 (`results/campus_pku/v04/world_sim/review_261219/README.md`)); revision 1 is commit 9daba2c. **This round is a test round:** it proves every step of the chain (assets, motion, tracing, the three passes, storage, interpolation, continuity, viewer, export to the scheduler) on small cases. Production worlds come after the owner reviews the pilot. Section 9 lists what the owner decides now and what waits.
 
 ## 1. Aim
 
@@ -50,7 +52,7 @@ The viewer reads /3 and gets a timeline: agents drawn at the snapshot time, that
 
 ## 6. Cost and storage
 
-Measured ([bench_261219](results/campus_pku/v04/world_sim/bench_261219/README.md), local RTX 4070 Ti SUPER, PROD scene, one run each): a first-pass call costs about 1.1 s of ray launching plus about 0.25 s of GPU and 0.3 s of CPU per receiver; the diffuse pass about 0.3 s per receiver; moving 80 objects one at a time 1.4 s per snapshot; with the objects present, the same GPU time. Under the custom build a link costs about 2.1 s alone on one server GPU (EX1, LESSONS 51). A link-snapshot (one UE, one station, both passes) therefore costs about 2 s.
+Measured (bench_261219 (`results/campus_pku/v04/world_sim/bench_261219/README.md`), local RTX 4070 Ti SUPER, PROD scene, one run each): a first-pass call costs about 1.1 s of ray launching plus about 0.25 s of GPU and 0.3 s of CPU per receiver; the diffuse pass about 0.3 s per receiver; moving 80 objects one at a time 1.4 s per snapshot; with the objects present, the same GPU time. Under the custom build a link costs about 2.1 s alone on one server GPU (EX1, LESSONS 51). A link-snapshot (one UE, one station, both passes) therefore costs about 2 s.
 
 Larger calls are bounded by the hash tables: at 350,000–570,000 candidates per receiver and the 0.2 % occupancy guard, 16 receivers per call need 35–57 GB and more slots than a 32-bit index holds. Batches of 1, 2, 4 and 8 are measured, with and without upstream PR #76 (collision-resolving de-duplication, not in weber.2), which may remove the occupancy limit.
 

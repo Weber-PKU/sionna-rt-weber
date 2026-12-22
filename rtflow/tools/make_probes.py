@@ -17,22 +17,24 @@ import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import site_root  # noqa: E402
+from rtlib.paths import site_footprints, site_root, site_scene  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 import mitsuba as mi  # noqa: E402
 import sionna.rt as rt  # noqa: E402
 from rtlib.layout import base_stations, check_roads, load_layout, user_points  # noqa: E402
+from rtlib import jobspec  # noqa: E402
 from rtlib.scene import load_campus  # noqa: E402
 
 lv, out = int(sys.argv[1]), Path(sys.argv[2])
 per_bs = int(sys.argv[3]) if len(sys.argv) > 3 else 60
 min_per_road, seed = 4, 0
-L = load_layout("campus_pku", lv); check_roads(L)
-site = json.loads((ROOT / "modeling/campus_pku/v04/site.json").read_text())
+L = load_layout(version=lv); check_roads(L)
+SC = site_scene()                  # the site's current scene (.rtsite)
+site = site_footprints(SC["version"])
 pts, cls, road = user_points(L, site, ("sidewalk",))
 bss = base_stations(L)
 
-scene, _ = load_campus("v04", "simple", scattering=False)
+scene, _ = load_campus(SC["version"], SC["detail"], SC["clutter"], jobspec.LIBRARY, scattering=False, rt_dir=SC["rt_dir"])
 scene.tx_array = rt.PlanarArray(num_rows=1, num_cols=1, pattern="tr38901", polarization="V")
 scene.rx_array = rt.PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
 for b in bss:
@@ -79,7 +81,7 @@ for k, b in enumerate(bss):
                         "los_share_served": float(los[idx].mean()) if len(idx) else None,
                         "los_share_probes": float(np.mean([los[q] for q in chosen])) if chosen else None,
                         "per_road": {r: quota[r] for r in roads}}
-res = {"layout_version": lv, "scene": "v04 simple", "user_points": int(len(pts)),
+res = {"layout_version": lv, "scene": SC, "user_points": int(len(pts)),
        "unreached_points": int((~reached).sum()), "seed": seed, "per_bs": per_bs, "stats": stats,
        "base_stations": [{"name": b["name"], "position": b["position"].tolist(), "orientation": b["orientation"].tolist(),
                           "downtilt_deg": b["downtilt_deg"]} for b in bss],

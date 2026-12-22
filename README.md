@@ -1,6 +1,6 @@
 # sionna-rt-weber
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)** ([v1.4.0](https://github.com/Weber-PKU/rt_viewer/releases/tag/v1.4.0)).
+A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)**.
 
 ## Key features
 
@@ -12,13 +12,13 @@ A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray
    - On a metal corner the field matches a float64 reference to −42 dB NMSE, against −19.5 dB for upstream 2.2.1.
    - Behind wedges wider than 90°, such as the edges of a tree trunk, it finds every diffracted path in our tests (e.g. 120 of 120 receivers at 120°); upstream finds none.
    - A 12-sided trunk is within 0.13 dB of the exact cylinder. → [What the build changes](weber/PATCHES.md)
-3. **Trace once, synthesise any antenna.** Runs trace single-element V/H ports and store every path. Any panel, polarisation, orientation, frequency grid and time instant is applied offline, without tracing again. The viewer and the export script give the same channel, bit for bit. → [Simulation flow](rtflow/docs/SIMULATION_FLOW.md)
+3. **Trace once, synthesise any antenna.** Runs trace single-element V/H ports and store every path. Any panel, polarisation, orientation, frequency grid and time instant is applied offline, without tracing again. The viewer and the exports give the same channel. → [Simulation flow](rtflow/docs/SIMULATION_FLOW.md)
 4. **Reproducible diffuse scattering.** Diffuse scattering is random in Sionna. Here each launch's scatterer set is stored and re-solved exactly at export time. On the machine that made a run, the re-solve is exact. → [Run format](rtflow/docs/RUN_FORMAT_4.md)
 5. **An unattended pipeline that checks itself.**
-   - Runs resume by themselves after a crash.
+   - A job is checked before it starts, and a run resumes by itself after a crash.
    - Acceptance checks re-solve sampled ticks from scratch; the pilot matched its store to −68 dB.
    - Every block carries a checksum.
-   - Each run becomes a self-contained viewer project recording the engine, tool and site versions. → [Running a tracked world](rtflow/docs/TRACK_PIPELINE.md)
+   - Each run becomes a self-contained viewer project recording the engine, tool and site versions. → [Moving scenes](rtflow/docs/TRACK_PIPELINE.md), [still scenes](rtflow/docs/STATIC_PIPELINE.md)
 
 Also included:
 - **No silently lost paths:** `GuardedTracer` sizes Sionna's buffers so no path is dropped, and removes the duplicates Sionna returns.
@@ -27,15 +27,15 @@ Also included:
 
 ## Guides
 
-- **→ [The recommended simulation flow](rtflow/docs/SIMULATION_FLOW.md)**: from a 3D model to checked channels; still scenes in three passes, moving scenes with tracking
-- **→ [Recommended simulation parameters](rtflow/docs/PARAMETERS.md)**: every setting we run, each with its source
-- **→ [How path tracking works](weber/TRACKING.md)**: the idea, the API and a runnable demo
-- **→ [Running a tracked world, step by step](rtflow/docs/TRACK_PIPELINE.md)**: unattended run, checks, packing, fetching and export
-- **→ [The tools (rtflow) and how to set up a site](rtflow/README.md)**: what each module and tool does
-- **→ [Run formats](rtflow/docs/RUN_FORMAT_4.md)**: what a stored run contains ([still](rtflow/docs/RUN_FORMAT.md), [with transmission](rtflow/docs/RUN_FORMAT_2.md), [snapshots](rtflow/docs/RUN_FORMAT_3.md), [tracked](rtflow/docs/RUN_FORMAT_4.md))
-- **→ [Lessons learned](rtflow/docs/LESSONS.md)**: what each round of simulation work taught us, and on what evidence
-- **→ [What the build changes, and how it was validated](weber/PATCHES.md)**: patches, driver rule and checks
-- **→ [RT viewer](https://github.com/Weber-PKU/rt_viewer)** (v1.6.1): open a run, play a tracked world at 1 ms, check its health, export channels
+| If you want to | Read |
+|---|---|
+| simulate a place of your own | [The simulation flow](rtflow/docs/SIMULATION_FLOW.md), from a 3D model to channels |
+| run one simulation | step by step for [still scenes](rtflow/docs/STATIC_PIPELINE.md) and for [moving scenes](rtflow/docs/TRACK_PIPELINE.md) |
+| know our settings and their reasons | [Parameters](rtflow/docs/PARAMETERS.md) and [Lessons learned](rtflow/docs/LESSONS.md) |
+| use path tracking in your own code | [How path tracking works](weber/TRACKING.md), with a runnable demo |
+| look at a run or export channels | [RT viewer](https://github.com/Weber-PKU/rt_viewer) |
+| know what differs from upstream, and how it was validated | [What the build changes](weber/PATCHES.md) |
+| find anything else | [All rtflow documents](rtflow/docs/README.md) |
 
 ## Builds
 

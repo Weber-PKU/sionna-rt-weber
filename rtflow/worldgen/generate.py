@@ -41,7 +41,7 @@ class Builder:
         self.duration = cfg["duration_ms"]
         if type(self.duration) is not int or self.duration <= 0 or self.duration % STEP_MS:
             raise ValueError("duration must be a positive multiple of 10 ms")
-        self.clear = Clearance(cfg["scene"])
+        self.clear = Clearance(cfg["scene"], cfg)
         self.agents, self.ues, self.tracks = [], [], []
         self.rng = np.random.default_rng(cfg["seed"])
 

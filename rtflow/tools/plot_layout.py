@@ -9,14 +9,14 @@ import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import site_root  # noqa: E402
+from rtlib.paths import site_footprints, site_id, site_root, site_scene  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 from rtlib.layout import base_stations, check_roads, load_layout, user_points, walkway_points  # noqa: E402
 from rtlib.scene import read_ply  # noqa: E402
 
 ver, lv, out = sys.argv[1], int(sys.argv[2]), Path(sys.argv[3])
-site = json.loads((ROOT / f"modeling/campus_pku/{ver}/site.json").read_text())
-L = load_layout("campus_pku", lv)
+site = site_footprints(ver)
+L = load_layout(version=lv)
 bs = base_stations(L)
 if "user_area" in L:
     check_roads(L)
@@ -32,17 +32,17 @@ def dist_to_rect(p, w):
     return math.hypot(dx, dy)
 
 trees = None
-tw = ROOT / f"modeling/campus_pku/{ver}/rt/simple/tree_wood.ply"
+tw = ROOT / "modeling" / site_id() / ver / site_scene()["rt_dir"] / "simple/tree_wood.ply"
 if tw.exists():
     V, _ = read_ply(tw); trees = V[V[:, 2] < 0.05][:, :2]
 report = {"base_stations": [], "user_points": int(len(pts)),
           "road_points": None if road_pts is None else int(len(road_pts))}
 for b in bs:
     p = b["position"]
-    db = min(dist_to_rect(p, w) for w in rects)
+    db = min((dist_to_rect(p, w) for w in rects), default=math.inf)
     dt = float(np.min(np.linalg.norm(trees - p[:2], axis=1))) if trees is not None else None
     report["base_stations"].append({"name": b["name"], "position": p.tolist(), "azimuth_deg": b["azimuth_deg"],
-                                    "downtilt_deg": round(b["downtilt_deg"], 2), "to_building_m": round(db, 2),
+                                    "downtilt_deg": round(b["downtilt_deg"], 2), "to_building_m": round(db, 2) if math.isfinite(db) else None,
                                     "to_trunk_m": None if dt is None else round(dt, 2)})
 P = np.array([b["position"][:2] for b in bs])
 report["inter_site_m"] = {f"{bs[i]['name']}-{bs[j]['name']}": round(float(np.linalg.norm(P[i] - P[j])), 1)
@@ -62,15 +62,16 @@ ax.scatter(pts[:, 0], pts[:, 1], s=3, c="#8c6d31", zorder=3, label="user points,
 if road_pts is not None:
     ax.scatter(road_pts[:, 0], road_pts[:, 1], s=2, c="#999999", zorder=3, label="road lanes (cyclists)")
 cols = ["#4C72B0", "#DD8452", "#55A868", "#C44E52"]
-for b, c in zip(bs, cols):
+for b, c in zip(bs, cols * len(bs)):
     p = b["position"]
     ax.add_patch(Wedge(p[:2], 70, b["azimuth_deg"] - 60, b["azimuth_deg"] + 60, color=c, alpha=.15, zorder=1))
     ax.plot(*p[:2], "^", ms=13, color=c, mec="k", zorder=5)
     ax.annotate(f"{b['name']}  {b['downtilt_deg']:.1f} deg", p[:2], xytext=(6, 6), textcoords="offset points",
                 color=c, weight="bold")
     ax.add_patch(plt.Circle(p[:2], L["min_ue_distance_2d_m"], fill=False, ls=":", color=c, zorder=4))
-ax.set_xlim(-110, 145); ax.set_ylim(-190, 210); ax.set_aspect("equal"); ax.grid(alpha=.2)
+xy = np.vstack([pts[:, :2], P] + [np.reshape(w[:4], (2, 2)).T for w in rects])
+ax.set_xlim(xy[:, 0].min() - 8, xy[:, 0].max() + 8); ax.set_ylim(xy[:, 1].min() - 8, xy[:, 1].max() + 8); ax.set_aspect("equal"); ax.grid(alpha=.2)
 ax.set_xlabel("x (m, about east)"); ax.set_ylabel("y (m, about north)")
-ax.set_title(f"campus_pku layout v{lv} on scene {ver}: 10 m poles, sector +-60 deg, dotted: 10 m exclusion")
+ax.set_title(f"{site_id()} layout v{lv} on scene {ver}: {L['height_m']:g} m poles, sector +-60 deg, dotted: {L['min_ue_distance_2d_m']:g} m exclusion")
 ax.legend(loc="lower left", fontsize=8)
 fig.tight_layout(); fig.savefig(out)

@@ -22,12 +22,14 @@ import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import site_root  # noqa: E402
+from rtlib import jobspec  # noqa: E402
+from rtlib.paths import site_root, site_scene  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 import mitsuba as mi  # noqa: E402
 from rtlib.scene import load_campus  # noqa: E402
 
 LENGTH, STEP, CLEAR = 3.0, 0.015, 0.5
+SC = site_scene()                  # the site's current scene (.rtsite)
 
 
 def los_test(scene, src, pts):
@@ -53,7 +55,7 @@ def clear(scene, pts):
 def main():
     L = json.loads(Path(sys.argv[1]).read_text())
     out = Path(sys.argv[2])
-    scene, _ = load_campus("v04", "simple", scattering=False)
+    scene, _ = load_campus(SC["version"], SC["detail"], SC["clutter"], jobspec.LIBRARY, scattering=False, rt_dir=SC["rt_dir"])
     bss = {b["name"]: b for b in L["base_stations"]}
     nb = len(bss)
     names = [b["name"] for b in L["base_stations"]]

@@ -70,6 +70,8 @@ def problems(proj: Path, quick: bool = False) -> list[str]:
     for d in sorted(p for p in (proj / "exports").iterdir()) if "exports" in have else []:
         if not (d / "export.json").exists():
             bad.append(f"exports/{d.name} has no export.json")
+        elif json.loads((d / "export.json").read_text(encoding="utf-8")).get("status", "done") != "done":
+            bad.append(f"exports/{d.name} is not finished (continue or discard it in the viewer)")
     return bad
 
 

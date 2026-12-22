@@ -1,6 +1,14 @@
-# sionna-rt 2.2.1+weber.2
+# What the build changes
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) for the campus ray tracing of eiw_mac (`campus_rt`): the release v2.2.1 plus two open upstream fixes for edge diffraction and one for speed. Current build: tag `v2.2.1-weber.2` (a141263, branch `weber/2.2.1-pr103`), production since 2026-12-19 (owner). The previous build `v2.2.1-weber.1` (15aeaf9) lacks PR #103. Records live on branch `weber/2.2.1`. Wheels are built from the tags (`weber/dist/`, checksums in `wheels_SHA256SUMS.txt`). Since 2026-12-20 the branches and tags are on GitHub in the repository `Weber-PKU/sionna-rt-weber`, public since 2026-12-20; only the latest build has a GitHub release (wheel and bundle), older wheels stay in `weber/dist/`; the bundles are built in `release/` (not in git).
+sionna-rt-weber is the release v2.2.1 of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) with three upstream fixes that are not merged yet, and with path tracking.
+
+| Build | Tag | Adds | State |
+|---|---|---|---|
+| weber.3 | `v2.2.1-weber.3` (f52c39b) | path tracking: `PathSolver.evaluate_chains` ([below](#weber3-path-tracking)) | current, used for all runs; wheel and bundle in the [release](https://github.com/Weber-PKU/sionna-rt-weber/releases/tag/v2.2.1-weber.3) |
+| weber.2 | `v2.2.1-weber.2` (a141263) | PR #103, faster path packing | build it from the tag |
+| weber.1 | `v2.2.1-weber.1` (15aeaf9) | PRs #97 and #90, correct edge diffraction | build it from the tag |
+
+Wheels are built from the tags, with checksums in `wheels_SHA256SUMS.txt`. The sections up to weber.3 were written for weber.2 and hold for weber.3 as well, whose default solver is unchanged.
 
 ## Why
 
@@ -35,9 +43,11 @@ mitsuba 3.9.1 and drjit 1.5.0 (pinned by v2.2.1), and an NVIDIA driver of 535 or
 
 Recorded in `campus_rt/results/sionna_weber/` (canonical diffraction, transmission and absorber checks, trunk facets, scene comparison against 2.0.1, cost, convergence). Summary in that folder's README.
 
-## weber.3 (path tracking; used by campus_rt tracked runs)
+## weber.3: path tracking
 
-Tag `v2.2.1-weber.3` = f52c39b (2026-12-20), branch `weber/2.2.1-track` (worktree `eiw_mac/sionna_rt_weber_track`), six commits on top of tag `v2.2.1-weber.2`; release bundle `release/v2.2.1-weber.3/` (README there). It adds path tracking for the campus snapshot world (campus_rt `PATH_TRACKING.md`):
+How it works is explained in [TRACKING.md](TRACKING.md). `rtflow/tests/test_evaluate_chains.py` checks it against ray launches in Sionna's own street scene.
+
+Tag `v2.2.1-weber.3` = f52c39b (2026-12-20), branch `weber/2.2.1-track` (worktree `eiw_mac/sionna_rt_weber_track`), six commits on top of tag `v2.2.1-weber.2`; release bundle `release/v2.2.1-weber.3/` (README there). It adds path tracking for the campus snapshot world ([design notes](../rtflow/docs/history/PATH_TRACKING.md)):
 - `PathSolver.evaluate_chains`: solves given interaction chains (types, objects, primitives, local edge of a diffraction) on the current scene with the image method and the field calculator, without rays or hash tables; line of sight tested directly, reflection planes from the current triangles, wedges rebuilt and turned toward the incident ray, invalid chains dropped before the field calculator, input chain of every output path returned;
 - `ImageMethod`: opt-in `candidates`, `strict_objects`, `orient_wedges` (defaults keep the weber.2 code path);
 - `Paths.buffer_rows`: path slot and oriented diffracting wedge of every buffer row.

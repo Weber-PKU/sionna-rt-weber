@@ -19,7 +19,8 @@ PASS1 = dict(max_depth=3, samples_per_src=128_000_000, max_num_paths_per_src=1_0
              edge_diffraction=False, diffraction_lit_region=True, seed=7)
 BASE = {"scene": {"version": "v04", "detail": "simple", "clutter": True}, "library_version": 1,
         "probes": "channels/campus_pku/probes_v1.json", "pass2": None}
-# Production settings from 2026-12-19 (owner, item 65): 12-sided trunks (scene export rt_t12) of live wood (library v2)
+# The production settings of 2026-12-19, kept so that these study batches stay as they were run. New jobs do not use
+# them: the current ones are in rtlib/jobspec.py and tools/job.py writes them. At the time: 12-sided trunks (scene export rt_t12) of live wood (library v2)
 # under sionna-rt 2.2.1+weber.2; stage3_run refuses a job whose "sionna_rt" differs from the installed version.
 PROD = {"scene": {**BASE["scene"], "rt_dir": "rt_t12"}, "library_version": 2, "sionna_rt": "2.2.1+weber.2"}
 

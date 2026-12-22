@@ -13,6 +13,7 @@ The request is described and checked in rtlib/exportspec.py. Writes into out_dir
     <split>.pt, <split>_meta.json    layout "dataset": H complex64 [episode, tick, user, RBG, station port]
     paths_link<id>_<tick>.npz        path tables, in parts named by their first tick
     progress.json, state.json        while running
+    export.lock                      held while a process writes the folder (rtlib/exportlock.py); a second one refuses
 An export that was stopped, or whose computer went down, goes on where it was: run the same command again. It loses at
 most the last CHECKPOINT_S seconds of work, and gives the same files as an export that was never interrupted.
 --test does a small piece of the export, writes only out_dir/test.json (what the whole would take in time and on disk,
@@ -30,9 +31,22 @@ import time
 T_START = time.time()                                # the imports below are part of what an export takes
 from pathlib import Path  # noqa: E402
 
+CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
+BUSY = 3                                             # exit code: another process is writing this folder
+LOCK = None
+if __name__ == "__main__" and "--test" not in sys.argv and len(sys.argv) > 3:
+    # before the slow imports, so that a folder is never seen as abandoned while its export starts
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("exportlock", CODE / "rtlib" / "exportlock.py")
+    exportlock = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(exportlock)
+    Path(sys.argv[3]).mkdir(parents=True, exist_ok=True)
+    LOCK = exportlock.acquire(sys.argv[3])
+    if LOCK is None:
+        print(f"another process is writing {sys.argv[3]}: {exportlock.holder(sys.argv[3])}")
+        sys.exit(BUSY)
+
 import numpy as np  # noqa: E402
 
-CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
 sys.path.insert(0, str(CODE / "tools"))
 from rtlib import exportspec as xs  # noqa: E402
@@ -490,7 +504,7 @@ def main():
         export(R, plan, out, rec, save)
         import importlib.metadata as md
         rec.update(status="done", finished=stamp(), sionna_rt=md.version("sionna-rt"),
-                   bytes=sum(f.stat().st_size for f in out.iterdir()))
+                   bytes=sum(f.stat().st_size for f in out.iterdir() if f.name != "export.lock"))
         save()
     except BaseException as e:                              # reported to whoever started it
         rec.update(status="error", error=str(e) if isinstance(e, xs.ExportError) else f"{type(e).__name__}: {e}",

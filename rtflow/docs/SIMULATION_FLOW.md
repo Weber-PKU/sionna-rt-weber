@@ -20,17 +20,24 @@ flowchart LR
 
 1. Make an environment with Python 3.12, mitsuba 3.9.1, drjit 1.5.0, pyyaml, numpy and torch. Install the wheel of the [latest release](https://github.com/Weber-PKU/sionna-rt-weber/releases/latest) with `pip install --no-deps`. Check the driver rule in [PARAMETERS.md](PARAMETERS.md).
 2. Clone this repository. Below, `$RTFLOW` is its `rtflow/` folder. The tools are plain scripts: run them with `python -s $RTFLOW/tools/<tool>.py`; they add `rtflow/` to their import path themselves.
-3. Make a **site folder** for your place, with a `.rtsite` file at its top, for example `{"site": "my_site", "name": "my_site_rt"}`. The tools find the site from the current directory (or `RT_SITE_ROOT`) and expect this layout:
+3. Make a **site folder** for your place, with a `.rtsite` file at its top, for example
+
+   ```json
+   {"site": "my_site", "name": "my_site_rt", "scene": {"version": "v01", "detail": "simple", "clutter": true, "rt_dir": "rt"}}
+   ```
+
+   `name` is the folder's name on a server, and `scene` is the export that new layouts, worlds and jobs use. Without it the newest version is taken. The tools find the site from the current directory (or `RT_SITE_ROOT`) and expect this layout:
 
    | Path in the site | Holds |
    |---|---|
    | `modeling/<site>/<version>/<variant>/<detail>/<site>.xml` | the radio-mesh export: Mitsuba XML and one PLY per material |
+   | `modeling/<site>/<version>/site.json` | optional: the buildings as rectangles, so that no user is placed inside one (`rtlib.paths.site_footprints`) |
    | `channels/<site>/layout_v<k>.yaml` | base stations, user area |
    | `channels/<site>/*.json`, `channels/<site>/worlds/` | probes and links; moving worlds |
    | `jobs/` | job files (JSON), one per run |
    | `rt_runs/`, `results/` | runs and analyses |
 
-   Our own site, the PKU campus, is not public. Its folder follows exactly this layout.
+   Our own site is not public. Its folder follows exactly this layout.
 
 ## 1. Scene
 
@@ -39,7 +46,7 @@ Build the scene in Blender (or any tool) and export a radio mesh in which every 
 - weld building shells so that corners and eaves form two-face edges, since Sionna diffracts only on those;
 - model trunks as 12-sided prisms.
 
-The XML only needs placeholder materials named `placeholder-<entry>`. `python -s $RTFLOW/tools/write_roles.py 3` writes the role-to-entry table `radio_materials/roles_v3.json` for the exporter.
+The XML only needs placeholder materials named `placeholder-<entry>`. `python -s $RTFLOW/tools/write_roles.py 3` writes the table that says which library entry each role uses (`radio_materials/roles_v3.json`).
 
 ## 2. Materials
 
@@ -50,8 +57,8 @@ The XML only needs placeholder materials named `placeholder-<entry>`. `python -s
 Write the layout (`channels/<site>/layout_v<k>.yaml`: station positions, heights, aim distance, user area). Then draw users from it, either as probes (a subset per station) or as links (every user point to every station):
 
 ```bash
-python -s $RTFLOW/tools/make_probes.py 2 channels/<site>/probes_v1.json 60     # 60 probes per station
-python -s $RTFLOW/tools/make_links.py 2 channels/<site>/links_v1.json sidewalk  # every point x every station
+python -s $RTFLOW/tools/make_probes.py 1 channels/<site>/probes_v1.json 60     # 60 probes per station
+python -s $RTFLOW/tools/make_links.py 1 channels/<site>/links_v1.json sidewalk  # every point x every station
 ```
 
 For a moving scene, generate a world instead: pedestrians, cyclists and cars on the user area, from `channels/<site>/worlds/<id>.yaml`. Some of them carry UEs.
@@ -62,12 +69,7 @@ python -s $RTFLOW/tools/make_world.py <id>            # add --replay for an HTML
 
 ## 4a. Still scenes: three passes
 
-A job file names the scene, the library version, the links and the passes. `tools/stage3_jobs.py` writes our presets: `PROD` is the production setting, and `W6` is the third-pass test on a glass-shelter fixture. Run one job on a GPU with low compute load:
-
-```bash
-python -s $RTFLOW/tools/stage3_run.py jobs/<group>/<job>.json <out_dir>
-python -s $RTFLOW/tools/check_run.py <out_dir>
-```
+A job file names the scene, the material library, the users and the settings of each pass. `tools/job.py static` writes one with our production settings, and `scripts/pipeline.sh` runs it, checks it and packs it into a project. Every command is in [STATIC_PIPELINE.md](STATIC_PIPELINE.md).
 
 The mechanisms are traced in separate passes. Sionna switches refraction for the whole scene at once, and diffuse scattering depends on the polarisation of the incident field:
 
@@ -79,24 +81,17 @@ Every launch goes through `GuardedTracer`. It splits receiver batches and grows 
 
 ## 4b. Moving scenes: path tracking
 
-Ray launching finds interaction chains every 10 ms; `PathSolver.evaluate_chains` solves every known chain at every 1 ms on the moving world. How and why: [TRACKING.md](../../weber/TRACKING.md). The runbook, with every command, is [TRACK_PIPELINE.md](TRACK_PIPELINE.md). In short, on a server:
-
-```bash
-$RTFLOW/scripts/sync_server.sh <host> v04                               # locally, from the site: tools and site to the server
-cd ~/<site> && setsid nohup bash ~/rtflow/scripts/pipeline.sh jobs/track/<name>.json <projects_root> 1 \
-    > /dev/null 2>&1 < /dev/null &                                      # run (resumes itself), check, pack
-$RTFLOW/scripts/fetch_project.sh <host> <projects_root>/<name>         # locally: copy back and verify checksums
-```
+Ray launching finds interaction chains every 10 ms. `PathSolver.evaluate_chains` solves every known chain at every 1 ms on the moving world. How and why is in [TRACKING.md](../../weber/TRACKING.md). `tools/job.py tracked` writes the job, and the same `scripts/pipeline.sh` runs, checks and packs it. Every command is in [TRACK_PIPELINE.md](TRACK_PIPELINE.md).
 
 The result is a viewer project (`campus_rt.rt_run/4`, [RUN_FORMAT_4.md](RUN_FORMAT_4.md)). It contains every first- and third-pass path at every 1 ms, the diffuse scatterer set with a 100 ms preview, a check report, and its provenance.
 
 ## 5. Channels
 
 `rtlib.synth.synthesize` turns stored paths into channels for any array that the traced ports span. It applies Jones-vector port weights and the synthetic-array phases, uses each pass's traced orientation, and evaluates any frequency grid and time instants. The viewer uses the same synthesis.
-- **Still runs:** synthesise from the run folder.
-- **Tracked runs:** export with the viewer's Run panel, or with `tools/track_export.py`. The script can re-solve the full diffuse pass from the scatterer set; this needs a GPU.
+- **In the viewer:** the Export view writes channels of still and tracked runs.
+- **From a script:** `tools/track_export.py` exports tracked runs and can solve the full diffuse pass again for any antenna, which needs a GPU. For still runs, call `rtlib.synth.synthesize` on the run folder.
 
-Both write `H[t, f, port]` and optional path tables.
+An exported channel has the axes `[tick, frequency, user port, station port]`. The files are described in [EXPORT_FORMAT.md](EXPORT_FORMAT.md).
 
 ## 6. Check and compare
 

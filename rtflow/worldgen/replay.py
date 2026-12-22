@@ -1,4 +1,4 @@
-"""Export a campus world as one portable HTML file. No runtime network or asset reads."""
+"""Export a world as one portable HTML file. No runtime network or asset reads."""
 from datetime import date
 from itertools import count
 import json
@@ -10,15 +10,16 @@ from scipy.spatial import cKDTree
 
 from rtlib.layout import load_layout
 from rtlib.scene import read_ply
+from rtlib.paths import site_footprints, site_id
 from . import ROOT, STEP_MS, World
+from .check import FIXTURE, base_scene, scene_folder
 
-SITE = ROOT / "modeling/campus_pku/v04"
 KINDS = ("pedestrian", "standing", "cyclist", "car")
 
 
-def _trees():
-    """Locate the trunk tops in the optional v04 export, ignoring branches and benches."""
-    file = SITE / "rt_t12/simple/tree_wood.ply"
+def _trees(scene):
+    """Locate the trunk tops in the scene's export (none without tree_wood), ignoring branches and benches."""
+    file = scene_folder() / base_scene(scene) / "simple/tree_wood.ply"
     if not file.exists():
         return []
     v, f = read_ply(file)
@@ -47,17 +48,17 @@ def _track(world, agent):
 
 
 def _payload(world, name):
-    layout = load_layout(version=2)
+    layout = load_layout(version=None)
     ua = layout["user_area"]
-    site = json.loads((SITE/"site.json").read_text(encoding="utf-8"))
+    site = site_footprints()
     panels = []
-    if world.meta["scene"] == "rt_shelter":
-        fixture = ROOT/"channels/campus_pku/probes_shelter_v1.json"
+    if world.meta["scene"] == FIXTURE:
+        fixture = ROOT/"channels"/site_id()/"probes_shelter_v1.json"
         panels = json.loads(fixture.read_text(encoding="utf-8"))["fixture"]["quads"]
     return dict(name=name, duration=world.duration_ms, agents=[_track(world, a) for a in world.agents],
                 roads=ua["roads"], sidewalk=ua["sidewalk_width_m"], bounds=ua["modelled_area"],
                 wings=[r[:5] for _, _, wings in site["wings"] for r in wings],
-                trees=_trees(), panels=panels, bs=[[b["name"], *b["position"]] for b in layout["base_stations"]])
+                trees=_trees(world.meta["scene"]), panels=panels, bs=[[b["name"], *b["position"]] for b in layout["base_stations"]])
 
 
 def _suffix(index):

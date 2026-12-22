@@ -1,7 +1,7 @@
 """Run one stage-3 job: trace every probe from its serving base station with one configuration, synthesise the
 4 x 8 panel channel and compute the metrics.
 
-Job file (JSON):
+Job file (JSON; every field and the production settings: rtlib/jobspec.py; tools/job.py writes and checks one):
   name, scene {version, detail, clutter, rt_dir (export variant, default rt)}, library_version, material_overrides {entry: {field: value}},
   sionna_rt (optional: the exact sionna-rt version the job must run under; the run stops otherwise),
   pass1 (TraceConfig fields, or null), pass2 (TraceConfig fields of the diffuse pass, or null),
@@ -11,7 +11,7 @@ Job file (JSON):
   guard (GuardConfig fields, optional), probes (path, relative to the site folder), bs (list of names, optional),
   max_probes_per_bs (optional), part [k, n] (optional: every n-th probe of each station, from the k-th),
   traj (optional list: only the probes of these stage-5 walks).
-  system (optional): {panel, ue} as rtlib.devices.ArraySpec fields (default: the 4 x 8 panel with 64 cross-polarised
+  system (optional): carrier_hz, num_prb, scs_hz, rbg_size (rtlib.jobspec.SYSTEM), and {panel, ue} as rtlib.devices.ArraySpec fields (default: the 4 x 8 panel with 64 cross-polarised
   ports and one cross-polarised user pair). The diffuse pass is traced with the panel's polarization, because it holds for that one only (LESSONS 16).
   A probe may carry ue_seed (stage-4 links: one UE orientation per user point for all its stations).
 Writes to <out>: meta.json, metrics.json (per probe), H.npy (complex64 [n, 14, ports], total channel at t = 0),
@@ -37,7 +37,8 @@ import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import code_version, site_root  # noqa: E402
+from rtlib import jobspec  # noqa: E402
+from rtlib.paths import code_version, site_id, site_root  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 
 
@@ -64,7 +65,8 @@ class GpuPeak(threading.Thread):
 
 
 def main():
-    job = json.loads(Path(sys.argv[1]).read_text())
+    job = jobspec.load(sys.argv[1], ROOT)
+    grid = jobspec.system(job)
     need = job.get("sionna_rt")
     if need:
         from importlib.metadata import version as installed
@@ -78,7 +80,8 @@ def main():
     from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
     from rtlib.devices import ISO_VH, job_antennas
     from rtlib.materials import bind_materials, load_library
-    from rtlib.metrics import omni_power, panel_metrics, propagation_metrics
+    from rtlib.exportspec import rbg_centres
+    from rtlib.metrics import panel_metrics, propagation_metrics, v_port
     from rtlib.rawpaths import DIFFUSE, RawPaths
     from rtlib.scene import load_campus
     from rtlib.solver import GuardConfig, GuardedTracer, TraceConfig
@@ -89,7 +92,7 @@ def main():
     panel, ue_ant, diff_ports = job_antennas(job)
     sc = job["scene"]
     scene, obj_entry = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True),
-                                   job.get("library_version", 1), rt_dir=sc.get("rt_dir", "rt"))
+                                   job.get("library_version", 1), grid["carrier_hz"], rt_dir=sc.get("rt_dir", "rt"))
     if job.get("material_overrides"):
         lib = load_library(job.get("library_version", 1))
         for e, fields in job["material_overrides"].items():
@@ -112,8 +115,7 @@ def main():
     bs_info = {b["name"]: b for b in probes["base_stations"]}
     names = job.get("bs") or list(bs_info)
     guard = GuardConfig(**job.get("guard", {}))
-    _prb = [(-106 * 12 / 2 + 12 * p + 5.5) * 15e3 for p in range(106)]
-    freqs = np.array([np.mean(_prb[g * 8:min((g + 1) * 8, 106)]) for g in range(14)])
+    freqs = rbg_centres(grid["num_prb"], grid["scs_hz"], grid["rbg_size"])
 
     rows, Hs, meta_bs, links = [], [], {}, []
     for name in names:
@@ -175,8 +177,8 @@ def main():
                 H = H3 if H is None else H + H3
                 parts.append(r3)
             tb["pass3_s"] = time.time() - t0; tb["pass3_batches"] = batches3; tb["pass3_transmission"] = st3
-        # propagation metrics with a V-polarised isotropic transmitter (port 0) and both receive ports
-        pv = [RawPaths(x.a[:, :, :1], x.tau, x.k_t, x.k_r, x.doppler, x.types, x.valid, x.meta, x.prims) for x in parts]
+        # propagation metrics with a V-polarised isotropic transmitter and both receive ports
+        pv = [RawPaths(v_port(x.a, x.meta["tx"]["ports"]["polarization"]), x.tau, x.k_t, x.k_r, x.doppler, x.types, x.valid, x.meta, x.prims) for x in parts]
         merged = pv[0] if len(pv) == 1 else RawPaths.concat_paths(pv)
         m = propagation_metrics(merged)
         # panel metrics of the first user and station polarization; the codebook loss is defined for the 4 x 8 panel
@@ -219,6 +221,7 @@ def write_run_files(out: Path, job, scene, bound_materials, links, stations, cod
     from rtlib.devices import ISO_VH, job_antennas
     from rtlib.scene import scene_xml
     panel, ue_ant, diff_ports = job_antennas(job)
+    grid = jobspec.system(job)
     sc = job["scene"]
     src = scene_xml(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), rt_dir=sc.get("rt_dir", "rt"))
     (out / "scene").mkdir(exist_ok=True)
@@ -237,12 +240,12 @@ def write_run_files(out: Path, job, scene, bound_materials, links, stations, cod
                                             for k, v in bound_materials[n].items()}}
          for n, obj in scene.objects.items()}, indent=1))
     (out / "run.json").write_text(json.dumps({
-        "format": "campus_rt.rt_run/2" if job.get("pass3") else "campus_rt.rt_run/1", "name": job["name"], "note": job.get("note", ""), "site": job.get("site", "campus_pku"),
+        "format": "campus_rt.rt_run/2" if job.get("pass3") else "campus_rt.rt_run/1", "name": job["name"], "note": job.get("note", ""), "site": job.get("site") or site_id(),
         "scene": sc, "library_version": job.get("library_version", 1), "material_overrides": job.get("material_overrides"),
-        "frequency_hz": 3.5e9, "pass1": job.get("pass1"), "pass2": job.get("pass2"),
+        "frequency_hz": grid["carrier_hz"], "pass1": job.get("pass1"), "pass2": job.get("pass2"),
         **({"pass3": job["pass3"]} if job.get("pass3") else {}), "vertex_top": job.get("vertex_top", {}),
         "complete": True,
-        "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(), "num_prb": 106, "scs_hz": 15e3, "rbg_size": 8},
+        "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(), **{k: grid[k] for k in ("num_prb", "scs_hz", "rbg_size")}},
         "links": len(links), "stations": [b["name"] for b in stations], "code_version": code, "sionna_rt": sionna_rt,
         "host": platform.node(), "seconds": seconds, "gpu_peak_mib": gpu_peak,
         "created": time.strftime("%Y-%m-%d %H:%M:%S %Z")}, indent=1, default=str))

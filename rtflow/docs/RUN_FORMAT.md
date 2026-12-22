@@ -12,7 +12,7 @@ Every Sionna RT simulation that later tools or the viewer read is stored as one 
 | `objects.json` | Per scene object id: name and bound material (ε_r, σ, slab thickness, S, K_x, pattern, α_R) |
 | `scene/` | The radio mesh that was traced: `scene.xml` and one PLY per material entry |
 | `raw/<bs>_pass1.npz/.json` | First pass (line of sight, specular reflection, diffraction), traced with V/H ports at both ends; interaction points of every path |
-| `raw/<bs>_pass2.npz/.json` | Diffuse pass, traced at the station's real orientation with a V element, in pack format 1 (below); interaction points of the `vertex_top` strongest paths per link |
+| `raw/<bs>_pass2.npz/.json` | Diffuse pass, traced at the station's real orientation with the station's polarisation (`traced_ports.pass2`; V before 2026-12-21, ±45° by default since), in pack format 1 (below); interaction points of the `vertex_top` strongest paths per link |
 | `metrics.json`, `H.npy` | Per-link metrics and the 4 × 8 panel channel at the 14 RBG centres (t = 0); caches that can be recomputed from `raw/`. Both in increasing link id; `H.npy` is complex64 [links, 14, 32], the 32 ports in the element order of the panel `rtlib.devices.PANEL_4x8_V` |
 | `meta.json` | The job and run record written by `tools/stage3_run.py` |
 

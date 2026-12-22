@@ -1,5 +1,7 @@
 # Path tracking: test results (2026-12-20, item 66)
 
+> A record of December 2026, not kept up to date. The present flow is in [SIMULATION_FLOW.md](../SIMULATION_FLOW.md). Files it names under `results/` belong to our site, which is not public.
+
 ## Summary
 
 The test round confirms that path tracking works. Re-solving the chains that ray launching found, with sionna-rt 2.2.1+weber.3 (`PathSolver.evaluate_chains`), reproduces the launched paths. It costs 0.05–0.14 s per tick for a whole station, so every chain can be solved directly at every 1 ms. Ray launching is then needed only to discover chains.

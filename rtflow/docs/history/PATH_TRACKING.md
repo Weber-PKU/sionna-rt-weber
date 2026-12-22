@@ -1,5 +1,7 @@
 # Path tracking across snapshots (plan, rev 1, 2026-12-20)
 
+> A record of December 2026, not kept up to date. The present flow is in [SIMULATION_FLOW.md](../SIMULATION_FLOW.md). Files it names under `results/` belong to our site, which is not public.
+
 New feature of our Sionna RT build (`sionna_rt_weber`, tag weber.3) and of the snapshot world (item 66). Draft and
 reviews: `results/campus_pku/v04/world_sim/path_tracking/` (`draft_v0.md`, `review_Sol.md` by Sol xhigh,
 `review_Neon.md` by Neon high). Status: approved by the owner (2026-12-20); implemented and tested in the test round (engine branch `weber/2.2.1-track`, commit 5b7a56f; campus_rt `rtlib/track.py`, `tools/track_eval.py`, `tools/track_analyse.py`). Results: `results/campus_pku/v04/world_sim/path_tracking/RESULTS.md`, LESSONS 56-61.

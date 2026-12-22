@@ -21,8 +21,9 @@ def scene_xml(version: str = "v04", detail: str = "simple", clutter: bool = True
     rt_dir names an export variant of the version (e.g. rt_t24: v04 with 24-sided trunks)."""
     root = site_root() if root is None else Path(root)
     site = site_id() if site is None else site
-    if version in ("v01", "v02", "v03"):
-        return root / f"modeling/{site}/{version}/rt/{site}.xml"
+    old = root / f"modeling/{site}/{version}/rt/{site}.xml"          # exports before the detail levels (our versions 1 to 3)
+    if old.exists():
+        return old
     return root / f"modeling/{site}/{version}/{rt_dir}/{detail}/{site}{'' if clutter else '_noclutter'}.xml"
 
 
@@ -37,7 +38,7 @@ def load_campus(version: str = "v04", detail: str = "simple", clutter: bool = Tr
     scene = rt.load_scene(str(src), merge_shapes=True)
     scene.frequency = frequency_hz
     lib = load_library(library_version)
-    binding = V03_BINDING if version in ("v01", "v02", "v03") else {f"placeholder-{e}": e for e in lib["entries"]}
+    binding = {**V03_BINDING, **{f"placeholder-{e}": e for e in lib["entries"]}}      # both kinds of export; their names differ
     return scene, bind_materials(scene, lib, binding, scattering=scattering)
 
 

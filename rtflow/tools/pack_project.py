@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -21,15 +22,16 @@ from pathlib import Path
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib.paths import code_version  # noqa: E402
+from rtlib.paths import code_version, site_id  # noqa: E402
 
+HOME = "https://github.com/Weber-PKU/sionna-rt-weber/blob/weber/main"
 LAYOUT = 1                                            # version of docs/PROJECT.md
 KINDS = {"campus_rt.rt_run/1": "static", "campus_rt.rt_run/2": "static", "campus_rt.rt_run/4": "tracked"}
 FORMAT_DOCS = {"campus_rt.rt_run/1": ["RUN_FORMAT.md"], "campus_rt.rt_run/2": ["RUN_FORMAT_2.md", "RUN_FORMAT.md"],
                "campus_rt.rt_run/4": ["RUN_FORMAT_4.md"]}
-TOOLS = {"static": ["stage3_run.py", "check_run.py", "pack_project.py"],
-         "tracked": ["track_run.py", "track_check.py", "track_common.py", "track_export.py", "pack_project.py"]}
-DOCS = {"static": ["PROJECT.md"], "tracked": ["PROJECT.md", "EXPORT_FORMAT.md", "TRACK_PIPELINE.md"]}
+TOOLS = {"static": ["stage3_run.py", "check_run.py", "job.py", "pack_project.py"],
+         "tracked": ["track_run.py", "track_check.py", "track_common.py", "track_export.py", "job.py", "pack_project.py"]}
+DOCS = {"static": ["PROJECT.md", "EXPORT_FORMAT.md", "STATIC_PIPELINE.md"], "tracked": ["PROJECT.md", "EXPORT_FORMAT.md", "TRACK_PIPELINE.md"]}
 
 
 def sha256(path: Path) -> str:
@@ -44,6 +46,19 @@ def read(p: Path) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
+def travelling(text: str, packed: list) -> str:
+    """A document as it goes into a project: links to files that do not come along point to the repository."""
+    def link(m):
+        path, anchor = m[1], m[2] or ""
+        if path in packed or path.startswith(("http", "#")):
+            return m[0]
+        parts = ["rtflow", "docs"]
+        for p in path.split("/"):
+            parts.pop() if p == ".." else parts.append(p)
+        return f"]({HOME}/{'/'.join(parts)}{anchor})"
+    return re.sub(r"\]\(([^)#\s]+)(#[^)]*)?\)", link, text)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", type=Path); ap.add_argument("job", type=Path, nargs="?"); ap.add_argument("--run", type=Path)
@@ -51,7 +66,9 @@ def main():
     proj = a.project
     job_path = a.job or proj / "job.json"
     job = read(job_path) or sys.exit(f"no job file at {job_path}")
-    site, name = job.get("site", "campus_pku"), job["name"]
+    name = job["name"]
+    found = [f.parent.parent.name for f in proj.glob(f"runs/*/{name}/run.json")]         # the project's own run says its site
+    site = job.get("site") or (found[0] if len(found) == 1 else None) or site_id()
     run_dir = proj / "runs" / site / name
     if a.run and not run_dir.exists():
         shutil.copytree(a.run, run_dir)
@@ -75,8 +92,9 @@ def main():
     (proj / "code" / "job.json").unlink(missing_ok=True)                   # earlier layout: a second copy of job.json
     shutil.rmtree(proj / "code" / "__pycache__", ignore_errors=True)
     shutil.rmtree(proj / "docs", ignore_errors=True); (proj / "docs").mkdir()
-    for f in FORMAT_DOCS[info["format"]] + DOCS[kind]:
-        shutil.copy(CODE / "docs" / f, proj / "docs" / f)
+    docs = FORMAT_DOCS[info["format"]] + DOCS[kind]
+    for f in docs:
+        (proj / "docs" / f).write_text(travelling((CODE / "docs" / f).read_text(encoding="utf-8"), docs), encoding="utf-8", newline="\n")
     (proj / "exports").mkdir(exist_ok=True)
     check = read(run_dir / "check" / "check.json")
     (proj / "CHECK.md").unlink(missing_ok=True)
@@ -116,8 +134,8 @@ def readme(name, kind, note, info, prov, n_links) -> str:
     T = info.get("time") or {}
     what = (f"{(T['stop_ms'] - T['start_ms']) / 1000:g} s of a moving world, every path stored each millisecond"
             if kind == "tracked" else "users at fixed positions, one snapshot")
-    export = ("- **Export:** the Export view: tick links, choose a time range; results go to `exports/` "
-              "(docs/EXPORT_FORMAT.md).\n" if kind == "tracked" else "")
+    export = (f"- **Export:** the Export view: tick links{', choose a time range' if kind == 'tracked' else ''}; results go to `exports/` "
+              "(docs/EXPORT_FORMAT.md).\n")
     p, sc = info["system"]["panel"], prov["scene"]
     return f"""# {name}
 

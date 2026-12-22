@@ -1,6 +1,6 @@
 # Recommended simulation parameters
 
-These are the settings we run, outdoors at 3.5 GHz in an urban-microcell layout. Each value carries its source: a standard, a published measurement, or the lesson in [LESSONS.md](LESSONS.md) (cited as L<n>) that settled it. A different site or band should keep the reasoning and re-check the values marked *site*.
+These are the settings we run, outdoors at 3.5 GHz in an urban-microcell layout. Each value carries its source: a standard, a published measurement, or the lesson in [LESSONS.md](LESSONS.md) (cited as L<n>) that settled it. A different site or band should keep the reasoning and re-check the values marked *site*. Another band also needs material values: some entries of the library are measured for 3.4–3.6 GHz only, and a job outside their range is refused.
 
 All numbers rest on one site (a university campus, scene v04) unless a standard is cited.
 
@@ -8,7 +8,7 @@ All numbers rest on one site (a university campus, scene v04) unless a standard 
 
 | Setting | Value | Why |
 |---|---|---|
-| sionna-rt | 2.2.1+weber.3 (weber.2 for static scenes without tracking) | upstream 2.2.1 is off by up to 8 dB at reflection boundaries of wedges (L38, L42); PRs #97 and #90 fix it (weber.1); #103 saves memory and time (weber.2) |
+| sionna-rt | 2.2.1+weber.3 | upstream 2.2.1 is off by up to 8 dB at reflection boundaries of wedges (L38, L42); PRs #97 and #90 fix it (weber.1); #103 saves memory and time (weber.2) |
 | Python, mitsuba, drjit | 3.12, 3.9.1, 1.5.0 | pinned by sionna-rt 2.2.1 |
 | NVIDIA driver | 570 or newer; 535–559 with the patched drjit core | drjit 1.5 emits `copysign`, which the OptiX compiler of driver 535 lacks (L40) |
 | Mechanisms | set every flag explicitly | `PathSolver` defaults to `refraction=True` (L3) |
@@ -31,13 +31,13 @@ All numbers rest on one site (a university campus, scene v04) unless a standard 
 
 | Setting | Value | Source |
 |---|---|---|
-| Carrier, bandwidth | 3.5 GHz, 106 PRBs at 15 kHz (19.08 MHz occupied, 20 MHz channel) | 3GPP TS 38.101-1 Table 5.3.2-1 |
+| Carrier, bandwidth (job field `system`) | 3.5 GHz, 106 PRBs at 15 kHz (19.08 MHz occupied, 20 MHz channel) | 3GPP TS 38.101-1 Table 5.3.2-1 |
 | Scheduling grid | RBG size 8 (14 RBGs) | 3GPP TS 38.214 Table 5.1.2.2.1-1, configuration 1 for 73–144 PRBs |
-| Base-station panel | 4 × 8, ±45° cross-polarised (64 ports), 0.5 λ spacing, TR 38.901 element pattern; the user has one ±45° pair. Default of new jobs since 2026-12-21; the job field `system` sets others (earlier jobs meant V at both ends) | 3GPP TR 38.901 Table 7.3-1 |
-| UE antenna | 1 × 1 V, isotropic; orientation uniform in [−π/2, π/2]³ per user | *site* (matches our scheduling simulator) |
+| Base-station panel | 4 × 8, ±45° cross-polarised (64 ports), 0.5 λ spacing, TR 38.901 element pattern. Default since 2026-12-21; earlier jobs meant V at both ends | 3GPP TR 38.901 Table 7.3-1 |
+| UE antenna | one ±45° cross-polarised pair (2 ports), isotropic; orientation uniform in [−π/2, π/2]³ per user | *site* (matches our scheduling simulator) |
 | Base-station height, UE height, minimum distance | 10 m, 1.5 m, 10 m (2D) | 3GPP TR 38.901 Table 7.4.1-1 (UMi street canyon) |
 | Downtilt | 10.3°: aimed at the ground 55 m ahead | the tilt of Sionna's UMi topology (L13) |
-| Noise | −174 dBm/Hz, noise figure 7 dB, 30 dBm total transmit power | *site* (matches our scheduling simulator) |
+| Power and noise | 44 dBm total transmit power, noise figure 9 dB, −174 dBm/Hz. Used for the SNR only; stored paths and exports are path gains | 3GPP TR 38.901 Table 7.8-1 (UMi) |
 | User area | roads and sidewalks only | street-level stations cannot reach enclosed courtyards (L22) |
 
 ## Static scenes: three passes
@@ -63,7 +63,7 @@ Every launch goes through `rtlib.solver.GuardedTracer`, because Sionna silently 
 | Solve | every known chain at every 1 ms | interpolation from 5 ms anchors fails in shadow (L59); every 1 ms solution is stored (L63) |
 | Discovery (first-pass launch) | every 10 ms, 200 ms ahead of the solve, seed varied per launch | in a crowd one launch misses short-lived body paths (L64); one seed misses the same paths every time (L65) |
 | Keep | a chain for 1 s after it was last found | spans the gaps between finds of rarely found chains |
-| Diffuse | a launch every 20 ms; the scatterer set is stored, a preview (99.95 % of the link power, 100–5000 paths) every 100 ms; the full set re-solved at export | the diffuse pool is complete at 20 ms (L62) |
+| Diffuse | a launch every 20 ms; the scatterer set is stored, a preview (99.9 % of the link power, 100–5000 paths) every 100 ms; the full set re-solved at export | the diffuse pool is complete at 20 ms (L62) |
 | Traced orientation | passes 1 and 3 upright, pass 2 at the real orientation; recorded in `stations.json` | synthesis must use each pass's traced orientation (L67) |
 | Object ids | stored as stable ids (rank of the object name) | live ids differ between processes (L53, L66) |
 | Acceptance | store vs fresh solve ≤ −45 dB; store-gap alarms on ≤ 10 % of link checks | see [TRACK_PIPELINE.md](TRACK_PIPELINE.md) §4 |

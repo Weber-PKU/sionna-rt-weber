@@ -2,7 +2,7 @@
 
 The tools (this folder, `rtflow/`) are kept apart from a site: the folder that holds one place's scene, worlds, job
 files and runs (for example `campus_rt`). A site is marked by a `.rtsite` file at its top (JSON, at least
-{"site": "<site id>"}, e.g. "campus_pku"). The tools find it from the environment variable RT_SITE_ROOT, else by
+{"site": "<site id>"}; optional "name", the folder's name on a server, and "scene", the current scene). The tools find it from the environment variable RT_SITE_ROOT, else by
 walking up from the current directory; run them from inside the site folder.
 
 Paths inside a site follow one layout: modeling/<site>/<version>/ (scene exports), channels/<site>/ (layouts, links,
@@ -52,6 +52,30 @@ def site_info() -> dict:
 
 def site_id() -> str:
     return site_info()["site"]
+
+
+def site_scene() -> dict:
+    """The site's current scene {version, detail, clutter, rt_dir}: the "scene" of .rtsite, else the newest version folder
+    of modeling/<site>/ that holds an export. The tools use it unless they are told another one."""
+    info = site_info()
+    sc = {"detail": "simple", "clutter": True, "rt_dir": "rt", **(info.get("scene") or {})}
+    if not sc.get("version"):
+        base = site_root() / "modeling" / info["site"]
+        have = sorted((d for d in base.glob("*") if (d / sc["rt_dir"]).is_dir()), key=lambda d: (len(d.name), d.name))
+        if not have:
+            raise SiteError(f"no scene: {base} holds no <version>/{sc['rt_dir']}/ (or name one in .rtsite, \"scene\")")
+        sc["version"] = have[-1].name
+    return {k: sc[k] for k in ("version", "detail", "clutter", "rt_dir")}
+
+
+def site_footprints(version: str | None = None) -> dict:
+    """modeling/<site>/<version>/site.json: "wings", a list of [name, kind, [[x0, x1, y0, y1, height, ...], ...]], the
+    buildings as rectangles; users are not placed inside them. A site without the file has none ({"wings": []})."""
+    f = site_root() / "modeling" / site_id() / (version or site_scene()["version"]) / "site.json"
+    if not f.exists():
+        print(f"note: no {f}; user points inside buildings are not excluded")
+        return {"wings": []}
+    return json.loads(f.read_text(encoding="utf-8"))
 
 
 def code_version() -> str | None:

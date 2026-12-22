@@ -1,6 +1,6 @@
 # World run format (`campus_rt.rt_run/3`)
 
-A run of format `campus_rt.rt_run/3` holds one world traced at snapshot times ([WORLD_PLAN.md](WORLD_PLAN.md)): the stations, the UEs and, later, the agents, with every pass of every station to every UE present at each snapshot. Runs of formats /1 and /2 ([RUN_FORMAT.md](RUN_FORMAT.md), [RUN_FORMAT_2.md](RUN_FORMAT_2.md)) keep their meaning; a static probe set traced as a world is a /3 run with one snapshot and no agents. Written by `tools/world_run.py`.
+A run of format `campus_rt.rt_run/3` holds one world traced at snapshot times ([WORLD_PLAN.md](history/WORLD_PLAN.md)): the stations, the UEs and, later, the agents, with every pass of every station to every UE present at each snapshot. Runs of formats /1 and /2 ([RUN_FORMAT.md](RUN_FORMAT.md), [RUN_FORMAT_2.md](RUN_FORMAT_2.md)) keep their meaning; a static probe set traced as a world is a /3 run with one snapshot and no agents. Written by `tools/world_run.py`.
 
 ## Layout
 
