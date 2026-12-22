@@ -18,7 +18,7 @@ python -s $RTFLOW/tools/audit_env.py                  # versions of sionna-rt, m
 
 The tools are scripts. They put `rtflow/` on their import path and read site files relative to the site folder, which they find by its `.rtsite` marker (or `RT_SITE_ROOT`); see [`rtlib/paths.py`](rtlib/paths.py). Their own data travels with them: the material library in `radio_materials/` and the docs in `docs/`. A site holds only what is unique to a place: the scene, layouts, worlds, job files, runs and results.
 
-To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.4.0 goes with this version of rtflow). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
+To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.5.0 goes with this version of rtflow). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
 
 Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Python 3.12, sionna-rt 2.2.1+weber.3, mitsuba 3.9.1, drjit 1.5.0), plus numpy, pyyaml and torch. A GPU is needed for tracing, re-solving and the physics checks. Storage formats, synthesis and the CPU tests run anywhere.
 
@@ -29,7 +29,7 @@ Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Pytho
 | [`rtlib/`](rtlib/) | the library: scene and material loading, guarded tracing, raw-path storage, synthesis, metrics, path tracking, run formats |
 | [`worldgen/`](worldgen/) | moving worlds: pedestrians, cyclists and cars with collision-free swept volumes |
 | [`tools/`](tools/) | command-line tools (below) |
-| [`scripts/`](scripts/) | `pipeline.sh` (unattended tracked run → check → pack), `sync_server.sh` (tools and site to a server), `fetch_project.sh` (project back, checksums verified) |
+| [`scripts/`](scripts/) | `pipeline.sh` (unattended run → check → pack, tracked and static), `sync_server.sh` (tools and site to a server), `fetch_project.sh` (project back, checksums verified) |
 | [`radio_materials/`](radio_materials/) | the material library (`library_v<k>.yaml`, sources per entry), glazing fits, role tables |
 | [`tests/`](tests/) | CPU tests (`test_trackrun`, `test_world_interp`, `test_world_replay`) and GPU tests (`test_stage0`, `test_world_t0`); run from a site folder |
 | [`docs/`](docs/) | flow, parameters, run formats, the tracking runbook and design, lessons |
@@ -46,6 +46,7 @@ Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Pytho
 | `transmission` | the third pass through thin sheets |
 | `synth`, `metrics` | channel synthesis for any array, frequency grid and time; propagation and panel metrics |
 | `world`, `agents`, `mobility`, `interp` | worlds, agent meshes posed per snapshot, time evolution, path-level interpolation |
+| `exportspec` | what an export of a tracked run may ask for, checked in one place |
 | `track`, `diffuse_track`, `trackrun`, `trackstore` | path tracking: chains, pools, `evaluate_chains`, diffuse scatterer sets, the tracked-run format |
 | `umi_ref` | the 3GPP TR 38.901 UMi reference used to check realism |
 
@@ -55,7 +56,8 @@ Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Pytho
 |---|---|
 | Prepare a site | `write_roles`, `make_probes`, `make_links`, `make_world`, `make_trajectories`, `make_fixture_shelter`, `plot_layout` |
 | Still scenes | `stage3_jobs` (job presets, incl. `PROD`), `stage3_run`, `check_run`, `pack_run`, `compare_runs`, `stage3_aggregate` |
-| Moving scenes | `track_run`, `track_check`, `pack_project`, `track_export`, `track_common`, `compare_track_runs`, `world_run`, `world_jobs` |
+| Moving scenes | `track_run`, `track_check`, `track_export`, `track_common`, `compare_track_runs`, `world_run`, `world_jobs` |
+| Projects | `pack_project`, `check_project` (both kinds, [PROJECT.md](docs/PROJECT.md)) |
 | Engine and physics checks | `check_wedge`, `check_wedge_sweep`, `check_wedge_faces`, `check_cylinder`, `check_cylinder_sweep`, `check_slab`, `check_absorber`, `check_pass3`, `check_track_engine`, `check_canonical_faces`, `check_canonical_campus`, `check_diff_dups`, `check_t1_doppler`, `check_t1_repeat`, `check_world_t0`, `audit_env` |
 | Studies behind the settings | `stage1_materials`, `stage2_scene_check`, `stage3_b3`, `stage3_b4`, `stage4_analysis`, `stage4_umi`, `stage5_validate`, `study_pack`, `t2_interp`, `track_eval`, `track_analyse`, `track_diffuse`, `track_store_test`, `visualize_snapshots` |
 

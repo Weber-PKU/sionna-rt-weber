@@ -19,23 +19,18 @@ The tools live in `rtflow/` of sionna-rt-weber and run from inside a site folder
 Start (from the site folder on the server, `~/campus_rt`; projects on the large disk when the SSD is short):
 
 ```bash
-cd ~/campus_rt && setsid nohup bash ~/rtflow/scripts/pipeline.sh jobs/track/<name>.json /data1/weber/rt_projects 1 > /dev/null 2>&1 < /dev/null &
+cd ~/campus_rt && setsid nohup bash ~/rtflow/scripts/pipeline.sh jobs/track/<name>.json /data1/weber/rt_projects 0 > /dev/null 2>&1 < /dev/null &
 ```
 
-Arguments: job file, projects root, GPU index (default 1), attempts (default 6). The pipeline writes `<root>/<name>/STATUS` (one line), `pipeline.log`, `job.json` and the run at `runs/<site>/<name>/`. `STATUS` moves through `RUNNING`, `RETRYING ...`, `CHECKING`, `PACKING`, and ends with `DONE check pass`, `DONE check FAIL ...` or `FAILED ...`. Progress while running: `runs/<site>/<name>/progress.json` (ticks done, seconds, estimate of the rest; rewritten at every block end).
+Arguments: job file, projects root, GPU index (default 0), attempts (default 6). The pipeline writes `<root>/<name>/STATUS` (one line), `pipeline.log`, `job.json` and the run at `runs/<site>/<name>/`. `STATUS` moves through `RUNNING`, `RETRYING ...`, `CHECKING`, `PACKING`, and ends with `DONE check pass`, `DONE check FAIL ...` or `FAILED ...`. Progress while running: `runs/<site>/<name>/progress.json` (ticks done, seconds, estimate of the rest; rewritten at every block end).
 
 Fetch (local, Git Bash, from the site folder): `$RTFLOW/scripts/fetch_project.sh sionna48 /data1/weber/rt_projects/<name>`. It copies the project to `../rt_projects/<name>/` (for campus_rt: `eiw_mac/rt_projects/<name>/`) and compares the block checksums after the copy.
 
 ## 1a. Export
 
-Open the project in the viewer, Run panel → Export: links, ticks (from, to, every), RBG or PRB centres, antennas from the current Parameters (or the run's system), diffuse pass, optional per-ms path tables. Output goes to `<project>/exports/<time>_<name>/`: `H_link<id>.npy` complex64 [tick, frequency, port] (port order UE slant, station slant, panel element), `paths_link<id>.npz`, `export.json` (everything resolved).
+Open the project in the viewer, Run panel → Export: tick links, choose a time range and what to write. The page runs `tools/track_export.py`, or gives the commands that run it on the server that made the project. What an export holds: [EXPORT_FORMAT.md](EXPORT_FORMAT.md).
 
-| Diffuse | How | Where it runs |
-|---|---|---|
-| leave out, preview | the viewer's own synthesis from the stored paths (preview: nearest 100 ms preview) | the viewer process, any computer |
-| full | `$RTFLOW/tools/track_export.py`: re-solves the diffuse pass from the scatterer set at each tick, synthesises every pass with `rtlib.synth` (bit-identical to the viewer for the stored passes; test in rt_viewer `tests/test_track.py`) | locally: the viewer starts it in `C:/Users/Weber/venvs/sionna_weber3` (venv on the `sionna_weber` conda env with sionna-rt 2.2.1+weber.3 from `sionna_rt_weber_track`; `RTV_WEBER3_PYTHON`, `RTV_RTFLOW` (tools), `RTV_CAMPUS_RT` (site) override); on a server: the panel's "Server commands" button writes the commands (spec, run, `scp` back) |
-
-The full export needs the run's discovery ticks in the chain tables (runs from 2026-12-20 12:00 PST on) and a site folder whose scene and world equal the run's copies (the script compares them and refuses otherwise). Cost: about 0.5 s per link and tick for a station with about 1 M scatterers (pilot_8s, link 23, sionna48; 4.25 s before the selection was vectorised on 2026-12-20, same H bit for bit), plus about 15 s to load the scene and the chain tables. A local re-solve on a different GPU found 2,346 of 2,348 preview paths at −62 dB; on the server that made the run it is exact.
+The full diffuse pass needs a GPU, sionna-rt 2.2.1+weber.3, and a run with discovery ticks in its chain tables (runs from 2026-12-20 12:00 PST on). It is solved again from the run's own scene, world and scatterers, for any station polarization and orientation; no site folder is needed. Cost: about 0.5 s per link and tick for a station with about 1 M scatterers, plus under a minute to load. Without it: 6 ms per link and tick plus 0.07 ms per port. On the GPU type that made the run the result is exact; another type found 2,346 of 2,348 preview paths at −62 dB.
 
 ## 2. The job file
 
