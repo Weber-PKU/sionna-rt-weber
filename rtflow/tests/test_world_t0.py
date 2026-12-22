@@ -17,7 +17,7 @@ ROOT = site_root()                 # run the tests from inside a site folder (.r
 from rtlib.pathpack import scatter_keys  # noqa: E402
 from rtlib.rawpaths import DIFFUSE, SPECULAR, RawPaths  # noqa: E402
 
-EX = ROOT / "rt_runs" / "campus_pku" / "v04_example" / "t12_live" / "raw"
+EX = ROOT.parent / "rt_projects" / "static_32" / "runs" / "campus_pku" / "static_32" / "raw"
 
 
 def synthetic(n=3, P=40, d=3, seed=0, max_obj=400):
