@@ -33,9 +33,15 @@ PASS2 = {"max_depth": 3, "samples_per_src": 4_000_000, "max_num_paths_per_src": 
          "edge_diffraction": False, "diffraction_lit_region": True, "seed": 7}
 STATIC = {"run_format": 1, "vertex_top": {"pass1": None, "pass2": 2000}}
 # Moving scenes: what tools/track_run.py uses for a field the job leaves out (docs/PARAMETERS.md gives the reasons)
-TRACKED = {"discovery_ms": 10, "diffuse_discovery_ms": 20, "lookahead_ms": 200, "keep_ms": 1000, "block_ms": 500,
-           "preview_ms": 100, "vary_seed": True, "preview_diffuse_share": 0.999, "preview_diffuse_max": 5000,
+TRACKED = {"discovery_ms": 10, "solve_ms": 1, "blockage": "cut", "diffuse_discovery_ms": 20, "lookahead_ms": 200, "keep_ms": 1000, "block_ms": 500,
+           "preview_ms": 100, "vary_seed": True, "launch_max": 1, "launch_new_share": 0.03, "preview_diffuse_share": 0.999, "preview_diffuse_max": 5000,
            "preview_diffuse_min": 100, "preview_top": 500, "diffuse_batch": 4, "miss_alarm": 0.01}
+
+# How often rays look for new paths decides how many are missed (LESSONS 58, 70). good: the range to stay in; risky: a value
+# beyond this one is accepted but named by advice(). solve_ms has no such range: it is the time step of the CSI, exact at
+# every step, so it is simply the finest step the run will be used at (LESSONS 69).
+INTERVALS = {"discovery_ms": {"good": [5, 10], "risky": 20, "what": "rays look for new paths",
+                              "risk": "paths that are strong for a moment are missed or found late"}}
 
 COMMON_FIELDS = {"name", "note", "site", "scene", "library_version", "sionna_rt", "system", "pass1", "pass2", "pass3",
                  "guard", "server_alias"}
@@ -70,6 +76,20 @@ def new_tracked(name: str, world: str, start_ms: int, stop_ms: int, scene: dict,
             "world": {"kind": "generated", "id": world, "ue_orientation": "random"},
             "window": {"start_ms": start_ms, "stop_ms": stop_ms}, "pass1": dict(PASS1), "pass2": dict(PASS2),
             "guard": {"batch": 8}, **TRACKED, **more}
+
+
+def fit(job: dict) -> dict:
+    """The job with the spacings that must be multiples of discovery_ms (diffuse launches, previews, blocks, look-ahead) moved
+    up to the next one that is, from the value they have; anything else is left alone."""
+    if not is_tracked(job):
+        return job
+    c = {**TRACKED, **{k: job[k] for k in TRACKED if k in job}}
+    d = c["discovery_ms"]
+    if isinstance(d, bool) or not isinstance(d, int) or d < 1:
+        return job
+    up = lambda v, m: -(-int(v) // m) * m
+    diffuse = up(c["diffuse_discovery_ms"], d)
+    return {**job, "diffuse_discovery_ms": diffuse, "preview_ms": up(c["preview_ms"], diffuse), "block_ms": up(c["block_ms"], d), "lookahead_ms": up(c["lookahead_ms"], d)}
 
 
 def _unknown(have, known, where: str) -> list[str]:
@@ -128,11 +148,37 @@ def problems(job: dict, root: Path | None = None) -> list[str]:
                          ("lookahead_ms", "discovery_ms")):
                 if c[a] % c[b]:
                     bad.append(f"{a} ({c[a]}) must be a multiple of {b} ({c[b]})")
+            us = 1000 * c["solve_ms"]
+            if not us >= 50 or abs(us - round(us)) > 1e-6 or c["discovery_ms"] * 1000 % round(us):
+                bad.append(f"solve_ms ({c['solve_ms']:g}) must divide discovery_ms ({c['discovery_ms']}): 0.125, 0.25, 0.5, 1, 2 ... ms, at least 0.05")
         except (KeyError, TypeError, ZeroDivisionError):
             bad.append("window needs start_ms and stop_ms, and the spacings must be positive whole numbers")
+        if c["blockage"] not in ("cut", "knife_edge"):
+            bad.append(f"blockage must be cut or knife_edge, not {c['blockage']!r}")
+        if isinstance(c["launch_max"], bool) or not isinstance(c["launch_max"], int) or not 1 <= c["launch_max"] <= 16:
+            bad.append("launch_max (ray launches per station and discovery, at most) must be a whole number from 1 to 16")
+        elif c["launch_max"] > 1 and not (c["vary_seed"] and isinstance(c["launch_new_share"], (int, float)) and 0 <= c["launch_new_share"] < 1):
+            bad.append("launch_max above 1 needs vary_seed true and launch_new_share, a power share from 0 to 1")
     elif not job.get("probes"):
         bad.append("probes is missing: the file with the users (tools/make_links.py or tools/make_probes.py)")
     return bad + (_files(job, Path(root), tracked) if root is not None else [])
+
+
+def advice(job: dict) -> list[str]:
+    """Settings of a job that may run but give a result to be careful with (empty: nothing to say)."""
+    if not is_tracked(job):
+        return []
+    c = {**TRACKED, **{k: job[k] for k in TRACKED if k in job}}
+    out = []
+    for k, a in INTERVALS.items():
+        if c[k] > a["risky"]:
+            out.append(f"{k} {c[k]:g}: {a['what']} only every {c[k]:g} ms; beyond {a['risky']:g} ms {a['risk']}. "
+                       f"Recommended: {a['good'][0]:g} to {a['good'][1]:g} ms")
+    if not c["vary_seed"]:
+        out.append("vary_seed false: every launch sends the same rays, so what one misses all miss (LESSONS 65)")
+    if (job.get("pass1") or {}).get("samples_per_src", 256e6) < 256e6:
+        out.append(f"pass1.samples_per_src {job['pass1']['samples_per_src']:g}: fewer rays than 2.56e8 miss much more and save little (LESSONS 65)")
+    return out
 
 
 def _files(job: dict, root: Path, tracked: bool) -> list[str]:

@@ -81,9 +81,9 @@ Every launch goes through `GuardedTracer`. It splits receiver batches and grows 
 
 ## 4b. Moving scenes: path tracking
 
-Ray launching finds interaction chains every 10 ms. `PathSolver.evaluate_chains` solves every known chain at every 1 ms on the moving world. How and why is in [TRACKING.md](../../weber/TRACKING.md). `tools/job.py tracked` writes the job, and the same `scripts/pipeline.sh` runs, checks and packs it. Every command is in [TRACK_PIPELINE.md](TRACK_PIPELINE.md).
+Two intervals set the pace. Every 10 ms (`discovery_ms`) rays are launched to find interaction chains that are not known yet. Every 1 ms (`solve_ms`, the time step of the channel) `PathSolver.evaluate_chains` solves every known chain for the positions of that moment. Which values are recommended and which are risky is in [PARAMETERS.md](PARAMETERS.md#moving-scenes-path-tracking). How and why is in [TRACKING.md](../../weber/TRACKING.md). `tools/job.py tracked` writes the job, and the same `scripts/pipeline.sh` runs, checks and packs it. Every command is in [TRACK_PIPELINE.md](TRACK_PIPELINE.md).
 
-The result is a viewer project (`campus_rt.rt_run/4`, [RUN_FORMAT_4.md](RUN_FORMAT_4.md)). It contains every first- and third-pass path at every 1 ms, the diffuse scatterer set with a 100 ms preview, a check report, and its provenance.
+The result is a viewer project (`campus_rt.rt_run/5`, [RUN_FORMAT_4.md](RUN_FORMAT_4.md)). It contains every first- and third-pass path at every step, the diffuse scatterer set with a 100 ms preview, curves over time of every link, a check report, and its provenance.
 
 ## 5. Channels
 

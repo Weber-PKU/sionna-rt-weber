@@ -15,6 +15,8 @@ An export is a folder `exports/<time>_<name>/`:
 
 **Time and size beforehand.** `--test` does a small piece of the export and writes only `test.json`: start-up time, time per link and tick, bytes of path tables per link and tick, and one channel.
 
+**Time step.** Any multiple of the run's own step (`solve_ms`: 1 ms, or finer in newer runs). Below 1 ms, `tick` in the path tables is a fraction of a millisecond.
+
 **Diffuse pass.**
 - `none` leaves it out.
 - `preview` uses the strongest diffuse paths the run keeps every 100 ms. They hold only for the station polarization and orientation they were solved for, and the tool refuses others.

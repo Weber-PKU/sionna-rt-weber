@@ -38,7 +38,7 @@ Each world YAML (`channels/campus_pku/worlds/`) writes to the sibling `<world_id
 
 ## Read poses
 
-The evaluator uses NumPy alone. It accepts an integer ms or array of integer ms and preserves the input shape before the agent or UE axis. A cubic Hermite polynomial matches both endpoint positions and velocities. Its derivative gives the returned velocity. The same rule applies to unwrapped yaw and yaw rate. The UE adds the rotated mount offset to position and the yaw rate times the offset rotated by a further quarter turn to horizontal velocity.
+The evaluator uses NumPy alone. It accepts a time in ms, whole or not, or an array of them, and preserves the input shape before the agent or UE axis. A cubic Hermite polynomial matches both endpoint positions and velocities. Its derivative gives the returned velocity. The same rule applies to unwrapped yaw and yaw rate. The UE adds the rotated mount offset to position and the yaw rate times the offset rotated by a further quarter turn to horizontal velocity.
 
 ```python
 from worldgen import load_world

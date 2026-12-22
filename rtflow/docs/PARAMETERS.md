@@ -60,12 +60,14 @@ Every launch goes through `rtlib.solver.GuardedTracer`, because Sionna silently 
 
 | Setting | Value | Why |
 |---|---|---|
-| Solve | every known chain at every 1 ms | interpolation from 5 ms anchors fails in shadow (L59); every 1 ms solution is stored (L63) |
-| Discovery (first-pass launch) | every 10 ms, 200 ms ahead of the solve, seed varied per launch | in a crowd one launch misses short-lived body paths (L64); one seed misses the same paths every time (L65) |
+| Solve: the time step of the channel (`solve_ms`) | every known chain every 1 ms. **Choose the finest CSI step you will need**; an export can take a coarser one, not a finer one | exact at every solved instant whatever the interval; between two of them the channel can only be interpolated, which fails where a path switches (L59, L63, L69) |
+| Discovery: first-pass launch (`discovery_ms`) | every 10 ms, 200 ms ahead of the solve, seed varied per launch. **Recommended 5–10 ms, risky above 20 ms** | in a crowd one launch misses short-lived body paths (L64); one seed misses the same paths every time (L65) |
+| Launching again (`launch_max`, `launch_new_share`) | off (1). On: up to 4 launches while one still finds more than 3 % of a link's power anew | halves what is missed for a third more launches (L70) |
+| Moving bodies (`blockage`) | `cut`: a body ends every path it touches. Or `knife_edge`: it weakens the paths near it | 3GPP TR 38.901 blockage model B; changes levels, removes few jumps (L69, L71) |
 | Keep | a chain for 1 s after it was last found | spans the gaps between finds of rarely found chains |
 | Diffuse | a launch every 20 ms; the scatterer set is stored, a preview (99.9 % of the link power, 100–5000 paths) every 100 ms; the full set re-solved at export | the diffuse pool is complete at 20 ms (L62) |
 | Traced orientation | passes 1 and 3 upright, pass 2 at the real orientation; recorded in `stations.json` | synthesis must use each pass's traced orientation (L67) |
 | Object ids | stored as stable ids (rank of the object name) | live ids differ between processes (L53, L66) |
 | Acceptance | store vs fresh solve ≤ −45 dB; store-gap alarms on ≤ 10 % of link checks | see [TRACK_PIPELINE.md](TRACK_PIPELINE.md) §4 |
 
-Cost on one A6000-class GPU with 4 stations and 8 UEs: about 6 minutes per 100 ms of world time, rising slowly as the chain pools grow (the 8 s pilot: 8.0 h, 1.60 GB). More measurements: [TRACK_PIPELINE.md](TRACK_PIPELINE.md) §3.
+Cost: about 45 minutes per second of world time on one RTX 4090 with 4 stations and 8 users ([TRACK_PIPELINE.md](TRACK_PIPELINE.md) §3); `tools/job.py` estimates every job. (The 8 s pilot, before the speed-up of L72: 8.0 h, 1.60 GB.)

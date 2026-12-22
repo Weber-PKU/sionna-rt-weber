@@ -107,8 +107,8 @@ class DiffusePool:
             a["probs"] = np.stack(self.probs) if n else np.zeros((0,), np.float32)
             a["dyn"] = np.array(self.dyn, bool)
             ip, ft = a["found_indptr"], a["found_ticks"]
-            a["first_ms"] = np.array([ft[ip[j]] for j in range(n)], np.int64)
-            a["last_ms"] = np.array([ft[ip[j + 1] - 1] for j in range(n)], np.int64)
+            a["first_ms"] = ft[ip[:-1]] if n else np.zeros(0, np.int64)
+            a["last_ms"] = ft[ip[1:] - 1] if n else np.zeros(0, np.int64)
             self._arr = a
         return self._arr
 

@@ -52,8 +52,7 @@ sys.path.insert(0, str(CODE / "tools"))
 from rtlib import exportspec as xs  # noqa: E402
 from rtlib.devices import C0, ISO_VH, ArraySpec  # noqa: E402
 from rtlib.paths import code_version  # noqa: E402
-from rtlib.rawpaths import RawPaths  # noqa: E402
-from rtlib.synth import synthesize  # noqa: E402
+from rtlib.synth import synthesize_rows  # noqa: E402
 from rtlib.trackrun import TrackRun  # noqa: E402
 from track_common import Solving, diffuse_active, run_world, window  # noqa: E402
 
@@ -77,20 +76,6 @@ def write_json(path: Path, obj):
 
 
 # ----------------------------------------------------------------------------------------------- channels of path lists
-def raw_of(rows: list, T: int, meta: dict) -> RawPaths:
-    """A padded RawPaths [n, 2, T, P] from per-link path lists (dicts with a [p, 2, T], tau, fd, k_t, k_r)."""
-    n = len(rows); P = max([len(r["tau"]) for r in rows] + [1])
-    a = np.zeros((n, 2, T, P), np.complex64); tau = np.zeros((n, P)); fd = np.zeros((n, P))
-    kt = np.zeros((n, P, 3), np.float32); kr = np.zeros((n, P, 3), np.float32); valid = np.zeros((n, P), bool)
-    kt[..., 2] = 1; kr[..., 2] = 1
-    for i, r in enumerate(rows):
-        p = len(r["tau"])
-        if p:
-            a[i, :, :, :p] = np.moveaxis(np.asarray(r["a"]), 0, -1)
-            tau[i, :p] = r["tau"]; fd[i, :p] = r["fd"]; kt[i, :p] = r["k_t"]; kr[i, :p] = r["k_r"]; valid[i, :p] = True
-    return RawPaths(a, tau, kt, kr, fd, np.zeros((n, P, 1), np.uint8), valid, meta)
-
-
 def cut(rows: dict, m) -> dict:
     return rows if m is None else {k: v[m] for k, v in rows.items()}
 
@@ -105,27 +90,21 @@ class Synth:
         """H [n, F, K] of n path lists (one per link and tick)."""
         p, K = self.p, self.p.K
         out = np.zeros((len(rows), p.F, K), np.complex64)
-        meta = {"frequency_hz": self.fc, "tx": {"ports": ports.to_dict(), "orientation": np.asarray(traced_ort).tolist()},
-                "rx_ports": ISO_VH.to_dict()}
-        pmax = max(1, int(GAIN_BYTES // (16 * K)))                        # paths per piece
-        order = np.argsort([len(r["tau"]) for r in rows], kind="stable")   # similar lengths share a call: less padding
-        i = 0
-        while i < len(order):
-            j, width = i, 0
-            while j < len(order):
-                w = max(width, len(rows[order[j]]["tau"]))
-                if j > i and w * (j - i + 1) > pmax:
-                    break
-                width, j = w, j + 1
-            idx = order[i:j]
+        most = max(1, int(GAIN_BYTES // (16 * K)))                        # paths per piece
+        n = np.array([len(r["tau"]) for r in rows]); i = 0
+        while i < len(rows):
+            j = i + 1
+            while j < len(rows) and n[i:j + 1].sum() <= most:
+                j += 1
+            for s in range(0, max(int(n[i:j].max()), 1), most):             # one long list is summed in pieces
+                part = [{f: r[f][s:s + most] for f in ("a", "tau", "fd", "k_t", "k_r")} for r in rows[i:j]]
+                col = {f: np.concatenate([r[f] for r in part]) for f in part[0]}
+                h = synthesize_rows(np.repeat(np.arange(j - i), [len(r["tau"]) for r in part]), col["a"], col["tau"], col["fd"],
+                                    col["k_t"], col["k_r"], j - i, frequency_hz=self.fc, traced_tx=ports, traced_tx_orientation=traced_ort,
+                                    traced_rx=ISO_VH, bs_array=p.bs_array, bs_orientation=bs_ort, ue_element=p.ue_element,
+                                    ue_orientations=ue_ort[i:j], freqs_bb=p.freqs, tau_ref=tau_ref[i:j], device=p.device)
+                out[i:j] += h[:, 0].cpu().numpy()
             i = j
-            if width == 0:
-                continue
-            for s in range(0, width, pmax):                                # one long list is summed in pieces
-                part = [rows[k] if width <= pmax else {f: v[s:s + pmax] for f, v in rows[k].items()} for k in idx]
-                h = synthesize(raw_of(part, ports.num_slants, meta), p.bs_array, bs_ort, p.ue_element, p.freqs,
-                               times=(0.0,), ue_orientations=ue_ort[idx], tau_ref=tau_ref[idx], device=p.device)
-                out[idx] += h[:, 0].cpu().numpy()
         return out
 
 
@@ -235,7 +214,7 @@ class Tables:
 
     def add(self, link: int, tick: int, n: int, r: dict):
         if len(r["tau"]):
-            d = {"tick": np.full(len(r["tau"]), tick, np.int32), **{k: r[k] for k in FIELDS}}
+            d = {"tick": np.full(len(r["tau"]), tick, np.int32 if isinstance(tick, int) else np.float64), **{k: r[k] for k in FIELDS}}
             self.rows.setdefault(link, {}).setdefault(n, []).append(d)
             self.bytes += sum(v.nbytes for v in d.values())
 
@@ -245,7 +224,8 @@ class Tables:
 
     def flush(self):
         for link, passes in self.rows.items():
-            f = f"paths_link{link}_{min(d['tick'][0] for ds in passes.values() for d in ds):07d}.npz"
+            t = min(d["tick"][0] for ds in passes.values() for d in ds)
+            f = f"paths_link{link}_{int(t):07d}{'' if t == int(t) else f'{t % 1:.3f}'[1:]}.npz"
             np.savez_compressed(self.out / f, **self.arrays(passes))
             if f not in self.files.setdefault(str(link), []):
                 self.files[str(link)].append(f)
@@ -276,6 +256,7 @@ class Exporter:
         st, p = self.stations[name], self.p
         real = np.asarray(st["orientation"], float)
         self.st, self.bs_ort = st, real if p.bs_orientation is None else p.bs_orientation
+        self.block = None                                            # the block of the store read last
         traced = st.get("traced_orientation") or {}
         self.ports = {n: ArraySpec.from_dict(st["traced_ports"].get(f"pass{n}") or st["traced_ports"]["pass1"]) for n in (1, 2, 3)}
         self.ort = {n: np.asarray(traced.get(f"pass{n}", real if n == 2 else np.zeros(3)), float) for n in (1, 2, 3)}
@@ -307,6 +288,9 @@ class Exporter:
         """[(link, tick index, H [F, K] or None, speed)] of `links` at `ticks` (indices from `first` on)."""
         p, where, lists, ue_ort, tref = self.p, [], {}, [], []
         for ti, t in enumerate(ticks, first):
+            if self.R.block_start(t) != self.block:
+                self.block = self.R.block_start(t)
+                self.R.prepare([l["id"] for l in links], self.passes, t)
             found, pos, vel, ort = self.rows(links, t)
             for l, u, r in found:
                 where.append((l, ti, float(np.hypot(vel[u][0], vel[u][1]))))

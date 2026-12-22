@@ -142,54 +142,76 @@ def chain_keys(ue, types, objects, prims, le) -> list[bytes]:
 
 
 class Pool:
-    """Chains of one (station, pass) over all links, each with the ticks it was found at."""
+    """Chains of one (station, pass) over all links, each with the ticks it was found at. The columns are plain arrays that
+    grow by doubling, so reading them for a solve (live()) copies nothing; which discovery found which chain is kept as a
+    log and sorted by chain only when it is asked for (arrays())."""
+    COLUMNS = {"ue": np.int64, "types": np.uint8, "objects": np.int64, "prims": np.int64, "le": np.int64, "last_ms": np.int64}
 
     def __init__(self, depth: int):
-        self.depth = depth
+        self.depth, self.n = depth, 0
         self.index: dict[bytes, int] = {}
-        self.ue, self.types, self.objects, self.prims, self.le, self.found = [], [], [], [], [], []
+        self.col = {k: np.zeros((1024, depth) if k in ("types", "objects", "prims") else 1024, d) for k, d in self.COLUMNS.items()}
+        self.log_chain, self.log_tick = [], []
 
     def __len__(self):
-        return len(self.ue)
+        return self.n
+
+    def _room(self, m: int):
+        have = len(self.col["ue"])
+        if m > have:
+            size = max(m, 2 * have)
+            self.col = {k: np.concatenate([v, np.zeros((size - have, *v.shape[1:]), v.dtype)]) for k, v in self.col.items()}
 
     def add(self, ue, ch: dict, tick: int) -> np.ndarray:
         """Add the chains of chains_of_raw (receiver rows already mapped to UE ids `ue` [K]); returns pool indices."""
+        ue = np.asarray(ue, np.int64); get = self.index.get
         keys = chain_keys(ue, ch["types"], ch["objects"], ch["prims"], ch["le"])
-        out = np.empty(len(keys), np.int64)
-        for k, key in enumerate(keys):
-            j = self.index.get(key)
+        out = np.fromiter((get(k, -1) for k in keys), np.int64, len(keys))
+        fresh = []
+        for k in np.nonzero(out < 0)[0]:
+            j = get(keys[k])                                  # the same chain may come twice in one launch
             if j is None:
-                j = len(self.ue); self.index[key] = j
-                self.ue.append(int(ue[k])); self.types.append(ch["types"][k]); self.objects.append(ch["objects"][k])
-                self.prims.append(ch["prims"][k]); self.le.append(int(ch["le"][k])); self.found.append([])
-            if not self.found[j] or self.found[j][-1] != tick:
-                self.found[j].append(int(tick))
+                j = self.index[keys[k]] = self.n + len(fresh); fresh.append(k)
             out[k] = j
+        if fresh:
+            i, j = self.n, self.n + len(fresh)
+            self._room(j)
+            for c, v in (("ue", ue), ("types", ch["types"]), ("objects", ch["objects"]), ("prims", ch["prims"]), ("le", ch["le"])):
+                self.col[c][i:j] = np.asarray(v)[fresh]
+            self.col["last_ms"][i:j] = np.iinfo(np.int64).min
+            self.n = j
+        hit = np.unique(out)
+        hit = hit[self.col["last_ms"][hit] != tick]
+        self.col["last_ms"][hit] = tick
+        self.log_chain.append(hit); self.log_tick.append(np.full(len(hit), tick, np.int64))
         return out
+
+    def live(self) -> dict:
+        """The columns a solve needs, as views: ue, types, objects, prims, le, and last_ms, the last discovery of each chain."""
+        return {k: v[:self.n] for k, v in self.col.items()}
 
     @classmethod
     def from_arrays(cls, a: dict) -> "Pool":
         """A pool rebuilt from arrays() (resume of a run)."""
-        p = cls(int(a["types"].shape[1]))
-        n = len(a["ue"]); ip, ft = a["found_indptr"], a["found_ticks"]
-        p.ue = [int(x) for x in a["ue"]]; p.types = list(a["types"]); p.objects = list(a["objects"])
-        p.prims = list(a["prims"]); p.le = [int(x) for x in a["le"]]
-        p.found = [[int(t) for t in ft[ip[j]:ip[j + 1]]] for j in range(n)]
-        keys = chain_keys(a["ue"], a["types"], a["objects"], a["prims"], a["le"])
-        p.index = {k: j for j, k in enumerate(keys)}
+        p = cls(int(a["types"].shape[1])); n = len(a["ue"]); ip = np.asarray(a["found_indptr"], np.int64)
+        p._room(n); p.n = n
+        for k in ("ue", "types", "objects", "prims", "le"):
+            p.col[k][:n] = a[k]
+        ft = np.asarray(a["found_ticks"], np.int64)
+        if n:
+            p.col["last_ms"][:n] = ft[ip[1:] - 1]
+        p.log_chain, p.log_tick = [np.repeat(np.arange(n), np.diff(ip))], [ft]
+        c = p.live()
+        p.index = {k: j for j, k in enumerate(chain_keys(c["ue"], c["types"], c["objects"], c["prims"], c["le"]))}
         return p
 
     def arrays(self) -> dict:
-        n = len(self)
-        indptr = np.zeros(n + 1, np.int64)
-        indptr[1:] = np.cumsum([len(f) for f in self.found])
-        return {"ue": np.array(self.ue, np.int64),
-                "types": np.array(self.types, np.uint8).reshape(n, self.depth),
-                "objects": np.array(self.objects, np.int64).reshape(n, self.depth),
-                "prims": np.array(self.prims, np.int64).reshape(n, self.depth),
-                "le": np.array(self.le, np.int64),
-                "found_indptr": indptr,
-                "found_ticks": np.array([t for f in self.found for t in f], np.int64)}
+        """Everything, copied: the columns and the discoveries per chain (found_indptr, found_ticks, in time order)."""
+        ch = np.concatenate(self.log_chain) if self.log_chain else np.zeros(0, np.int64)
+        tk = np.concatenate(self.log_tick) if self.log_tick else np.zeros(0, np.int64)
+        o = np.argsort(ch, kind="stable")
+        out = {k: v.copy() for k, v in self.live().items() if k != "last_ms"}
+        return {**out, "found_indptr": np.r_[0, np.cumsum(np.bincount(ch, minlength=self.n))].astype(np.int64), "found_ticks": tk[o]}
 
 
 def set_devices(scene, tx_name, tx_position, tx_orientation, rx_positions, rx_velocities, ports):
@@ -208,51 +230,138 @@ def set_devices(scene, tx_name, tx_position, tx_orientation, rx_positions, rx_ve
                               velocity=[float(x) for x in v]))
 
 
+def set_stations(scene, stations: list, rx_positions, rx_velocities, ports):
+    """As set_devices, with every station (dicts with name and position; upright) as a transmitter, in order."""
+    set_devices(scene, stations[0]["name"], stations[0]["position"], np.zeros(3), rx_positions, rx_velocities, ports)
+    import sionna.rt as rt
+    for b in stations[1:]:
+        scene.add(rt.Transmitter(name=b["name"], position=[float(v) for v in b["position"]], orientation=[0.0, 0.0, 0.0]))
+
+
 def evaluate(solver, scene, pool_arrays: dict, chain_sel: np.ndarray, rx_index: np.ndarray, *,
              diffraction: bool = True, strict_objects: bool = True, points: bool = False) -> dict:
     """Solve the chains chain_sel of a pool on the current scene (devices already set; rx_index[k] is the receiver
     of chain chain_sel[k]). Duplicates (two chains giving the same solved path, e.g. on coplanar triangles of one
-    object) keep the lowest chain index. Returns per valid chain: chain, a [K, R, T], tau, fd, k_t, k_r, out_prims."""
-    pa = pool_arrays
-    sel = np.asarray(chain_sel, np.int64)
-    types = pa["types"][sel].astype(np.uint32)
-    objs = np.where(pa["objects"][sel] < 0, 0, pa["objects"][sel]).astype(np.uint32)
-    prims = np.where(pa["prims"][sel] < 0, 0, pa["prims"][sel]).astype(np.uint32)
-    le = pa["le"][sel]
-    paths = solver.evaluate_chains(scene, np.zeros(len(sel), np.uint32), np.asarray(rx_index, np.uint32), types,
-                                   objs, prims, np.where(le < 0, 0, le), diffraction=diffraction,
-                                   strict_objects=strict_objects)
+    object) keep the lowest chain index. Returns per valid chain: chain, a [K, R, T], tau, fd, k_t, k_r, out_key."""
+    return evaluate_stations(solver, scene, [(pool_arrays, chain_sel, rx_index)], diffraction=diffraction,
+                             strict_objects=strict_objects, points=points)[0]
+
+
+def evaluate_stations(solver, scene, parts: list, *, diffraction: bool = True, strict_objects: bool = True,
+                      points: bool = False) -> list[dict]:
+    """evaluate() for several stations in one call of the engine (set_stations): parts holds (pool arrays, chain_sel,
+    rx_index) per transmitter of the scene, in order. The engine's fixed cost per call is as large as solving one
+    station's chains, so one call for four stations takes little longer than one for one."""
+    sel = [np.asarray(c, np.int64) for _, c, _ in parts]
+    tx = np.repeat(np.arange(len(parts)), [len(x) for x in sel])
+    pick = lambda k: np.concatenate([p[k][x] for (p, _, _), x in zip(parts, sel)])
+    types, le = pick("types").astype(np.uint32), pick("le")
+    objs, prims = pick("objects"), pick("prims")
+    paths = solver.evaluate_chains(scene, tx.astype(np.uint32), np.concatenate([np.asarray(r, np.uint32) for _, _, r in parts]), types,
+                                   np.where(objs < 0, 0, objs).astype(np.uint32), np.where(prims < 0, 0, prims).astype(np.uint32),
+                                   np.where(le < 0, 0, le), diffraction=diffraction, strict_objects=strict_objects)
     rows = paths.buffer_rows()
     if len(rows["rx"]) == 0:
-        R = 2
-        return {"chain": np.zeros(0, np.int64), "a": np.zeros((0, R, R), np.complex64), "tau": np.zeros(0),
-                "fd": np.zeros(0), "k_t": np.zeros((0, 3)), "k_r": np.zeros((0, 3)), "out_key": [], "duplicates": 0,
-                "alias": np.zeros((0, 2), np.int64)}
-    raw = RawPaths.from_sionna(paths)
-    rx, slot, ch = rows["rx"], rows["path"], sel[rows["chain"]]
-    # Solved identity: see solved_keys (review_code_Sol)
-    ty = raw.types[rx, slot]; ob = raw.objects[rx, slot]; pr = raw.prims[rx, slot]
-    out_key = solved_keys(rx, ty, ob, pr, rows.get("wedge_v0"), rows.get("wedge_v1"))
-    order = np.argsort(ch, kind="stable")
-    seen, keep, alias = {}, [], []
-    for i in order:
-        if out_key[i] in seen:
-            alias.append((int(ch[i]), int(ch[seen[out_key[i]]])))      # (dropped chain, kept chain)
-            continue
-        seen[out_key[i]] = i; keep.append(i)
-    keep = np.array(keep, np.int64)
-    rx, slot, ch = rx[keep], slot[keep], ch[keep]
-    return {"chain": ch, "a": raw.a[rx, :, :, slot].astype(np.complex64), "tau": raw.tau[rx, slot].astype(np.float64),
-            "fd": raw.doppler[rx, slot].astype(np.float64), "k_t": raw.k_t[rx, slot], "k_r": raw.k_r[rx, slot],
-            "out_key": [out_key[i] for i in keep], "duplicates": int(len(rows["rx"]) - len(keep)),
-            "alias": np.array(alias, np.int64).reshape(-1, 2),
-            **({"points": raw.vertices[rx, slot].astype(np.float32)} if points and raw.vertices is not None else {})}
+        return [{"chain": np.zeros(0, np.int64), "a": np.zeros((0, 2, 2), np.complex64), "tau": np.zeros(0),
+                 "fd": np.zeros(0), "k_t": np.zeros((0, 3)), "k_r": np.zeros((0, 3)), "out_key": np.zeros((0, 1), np.int64),
+                 "duplicates": 0, "alias": np.zeros((0, 2), np.int64),
+                 **({"points": np.zeros((0, types.shape[1], 3), np.float32)} if points else {})} for _ in parts]
+    x = _solved_columns(paths, rows, points)
+    ch = np.concatenate(sel)[rows["chain"]]
+    K = solved_rows(rows["rx"], x["types"], x["objects"], x["prims"], rows.get("wedge_v0"), rows.get("wedge_v1"))
+    return [_distinct(np.nonzero(rows["tx"] == i)[0], ch, K, x) for i in range(len(parts))]
 
 
-def solved_keys(rx, types, objects, prims, wedge_v0=None, wedge_v1=None) -> list[bytes]:
-    """Identity of solved or launched paths: receiver, types, objects, hit triangles; at a diffraction the undirected
+def solve_stations(solver, scene, stations: list, tabs: list, sels: list, uid: list, pos, vel, *, pose, shade: dict | None = None,
+                   diffraction: bool = True, strict_objects: bool = True, points: bool = False) -> list[dict]:
+    """The chains sels[i] of tabs[i] (pool columns, live object ids) of every station at one instant; one evaluate() result
+    per station. uid, pos, vel: the users there. pose(bare) puts the moving bodies in place, or out of the scene; it is
+    left in place. shade: None (a body cuts every path it touches), or what rtlib.blockage needs, {touch: live object ids of
+    the bodies, boxes, wavelength}: the chains that touch no body are then solved without the bodies and weakened by them."""
+    from .devices import ISO_VH
+    row_of = {int(u): k for k, u in enumerate(uid)}
+    user = lambda tab, c: np.array([row_of[u] for u in tab["ue"][c].tolist()], np.int64)
+
+    def run(chosen, pts):
+        parts = [(tab, c, user(tab, c)) for tab, c in zip(tabs, chosen)]
+        if not sum(len(c) for c in chosen):
+            none = {"chain": np.zeros(0, np.int64), "a": np.zeros((0, 2, 2), np.complex64), "tau": np.zeros(0), "fd": np.zeros(0),
+                    "k_t": np.zeros((0, 3)), "k_r": np.zeros((0, 3)), "alias": np.zeros((0, 2), np.int64)}
+            return [{**none, **({"points": np.zeros((0, tab["types"].shape[1], 3), np.float32)} if pts else {})} for tab in tabs]
+        set_stations(scene, stations, pos, vel, ISO_VH)
+        return evaluate_stations(solver, scene, parts, diffraction=diffraction, strict_objects=strict_objects, points=pts)
+    if shade is None:
+        pose(False)
+        return run(sels, points)
+    from . import blockage
+    on = [np.isin(tab["objects"][c], shade["touch"]).any(1) for tab, c in zip(tabs, sels)]
+    ps = pose(True); here = np.nonzero(ps.present)[0]
+    free = run([c[~m] for c, m in zip(sels, on)], True)
+    for b, tab, r in zip(stations, tabs, free):
+        if len(r["chain"]):
+            pts, n = blockage.corners(np.asarray(b["position"], float), pos[user(tab, r["chain"])], r["points"], tab["types"][r["chain"]])
+            f = blockage.shading(pts, n, ps.position[here], ps.yaw[here], shade["boxes"][here], shade["wavelength"])
+            r["a"] = (r["a"] * f[:, None, None]).astype(np.complex64)
+    pose(False)
+    out = []
+    for x, y in zip(free, run([c[m] for c, m in zip(sels, on)], True)):
+        o = np.argsort(np.concatenate([x["chain"], y["chain"]]), kind="stable")
+        out.append({**{k: np.concatenate([x[k], y[k]])[o] for k in ("chain", "a", "tau", "fd", "k_t", "k_r", "points")},
+                    "alias": np.concatenate([x["alias"], y["alias"]])})
+    return out
+
+
+def _solved_columns(paths, rows, points: bool) -> dict:
+    """The solver's tensors as one row per path, in the precision RawPaths keeps."""
+    from .rawpaths import unit_from_angles
+    rx, tx, p = rows["rx"], rows["tx"], rows["path"]
+    link = lambda v: np.array(v)[rx, tx, p]                                                       # [rx, tx, path]
+    deep = lambda v: np.moveaxis(np.array(v)[:, rx, tx, p], 0, 1)                                 # [depth, rx, tx, path, ...]
+    re, im = (np.array(v)[rx, :, tx, :, p] for v in paths.a)                                       # [rx, R, tx, T, path]
+    types = deep(paths.interactions).astype(np.uint8)
+    out = {"a": (re + 1j * im).astype(np.complex64), "tau": link(paths.tau).astype(np.float32).astype(np.float64),
+           "fd": link(paths.doppler).astype(np.float32).astype(np.float64),
+           "k_t": unit_from_angles(link(paths.theta_t), link(paths.phi_t)), "k_r": unit_from_angles(link(paths.theta_r), link(paths.phi_r)),
+           "types": types, "objects": np.where(types == NONE, -1, deep(paths.objects).astype(np.int64)),
+           "prims": np.where(types == NONE, -1, deep(paths.primitives).astype(np.int64))}
+    if points:
+        out["points"] = np.where((types == NONE)[..., None], 0, deep(paths.vertices)).astype(np.float32)
+    return out
+
+
+def _distinct(i: np.ndarray, ch: np.ndarray, K: np.ndarray, x: dict) -> dict:
+    """One solution per solved path (solved_rows) among the rows i, that of the lowest chain."""
+    order = i[np.argsort(ch[i], kind="stable")]
+    first, of = first_of_equal(K[order])
+    again = np.nonzero(first[of] != np.arange(len(order)))[0]
+    keep = order[np.sort(first)]
+    return {"chain": ch[keep], **{k: x[k][keep] for k in ("a", "tau", "fd", "k_t", "k_r")}, "out_key": K[keep],
+            "duplicates": int(len(again)), "alias": np.stack([ch[order[again]], ch[order[first[of[again]]]]], 1).astype(np.int64),   # (dropped, kept)
+            **({"points": x["points"][keep]} if "points" in x else {})}
+
+
+def first_of_equal(K: np.ndarray):
+    """(index of the first row of each distinct row of K, distinct row of each row). Rows are compared by a 64-bit hash,
+    then checked against the row they are said to equal; on a collision the exact comparison decides."""
+    mult = np.random.default_rng(85).integers(1, 2 ** 63, K.shape[1], dtype=np.uint64) | np.uint64(1)
+    with np.errstate(over="ignore"):
+        h = (K.astype(np.uint64) * mult).sum(1, dtype=np.uint64)
+        h ^= h >> np.uint64(29)
+    _, first, of = np.unique(h, return_index=True, return_inverse=True)
+    if not np.array_equal(K[first[of]], K):
+        _, first, of = np.unique(K, axis=0, return_index=True, return_inverse=True)
+    return first, of.reshape(-1)
+
+
+def solved_keys(*a, **kw) -> list[bytes]:
+    """solved_rows as one bytes object per path, for use in sets and dicts."""
+    return [r.tobytes() for r in solved_rows(*a, **kw)]
+
+
+def solved_rows(rx, types, objects, prims, wedge_v0=None, wedge_v1=None) -> np.ndarray:
+    """Identity [N, k] of solved or launched paths: receiver, types, objects, hit triangles; at a diffraction the undirected
     edge (endpoints on a 1 mm grid; 0.1 mm split float32 copies at campus coordinates, review_code3_Neon) replaces the triangle, so the two face orders of one edge are one path and two
-    edges of one triangle are two (review_code_Sol). evaluate() builds out_key with it."""
+    edges of one triangle are two (review_code_Sol). evaluate() compares paths with it."""
     ty = np.asarray(types, np.int64); ob = np.asarray(objects, np.int64); pr = np.asarray(prims, np.int64)
     rx = np.asarray(rx, np.int64)
     edge = np.zeros((len(rx), 6), np.int64)
@@ -264,4 +373,4 @@ def solved_keys(rx, types, objects, prims, wedge_v0=None, wedge_v1=None) -> list
                  ((e0[:, 1] == e1[:, 1]) & (e0[:, 2] <= e1[:, 2])))))
         lo = np.where(first[:, None], e0, e1); hi = np.where(first[:, None], e1, e0)
         edge = np.where(dif[:, None], np.concatenate([lo, hi], 1), 0)
-    return [bytes(np.concatenate([[rx[i]], ty[i], ob[i], pr[i], edge[i]]).tobytes()) for i in range(len(rx))]
+    return np.concatenate([rx[:, None], ty, ob, pr, edge], 1)

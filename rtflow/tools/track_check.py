@@ -1,14 +1,14 @@
-"""Acceptance checks of a tracked world run (campus_rt.rt_run/4), run after tools/track_run.py (TRACK_PIPELINE.md).
+"""Acceptance checks of a tracked world run, run after tools/track_run.py (TRACK_PIPELINE.md).
 
-Writes <run>/check/check.json (every check with its value, criterion and verdict), <run>/check/series.npz (per link and
-ms: stored first/third-pass power at the V-V port, and for a V transmitter and both receive ports, and path count) and <run>/check/SUMMARY.md (the same, for people).
+Writes <run>/check/check.json (every check with its value, criterion and verdict), <run>/check/series.npz (curves
+over time of every link, rtlib/curves.py: power, spreads, Doppler, channel gain ...) and <run>/check/SUMMARY.md (the checks, for people).
 
 Checks (criteria in TRACK_PIPELINE.md, section "Acceptance"):
   complete     run.json says complete; every block, chain table and preview file that the window needs exists
   integrity    every block's SHA-256 and size equal the values run.json recorded
   decode       every block decodes for every link and pass; ticks inside the block; chain ids inside the chain table;
                all values finite
-  continuity   per link, 1 ms steps of the stored power (information: real switches make some large steps)
+  continuity   per link, changes of the stored power from one step to the next (information: real switches make some large)
   monitor      store_gap alarms (paths found too late, store lacks them) and launch_vs_solved
   resolve      (GPU) at sampled (link, tick): the stored paths solved again from the chain table equal the store to its
                quantisation; the chains of the rebuilt solved set that are valid but not stored carry no power
@@ -21,8 +21,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +34,8 @@ sys.path.insert(0, str(CODE))
 from rtlib.paths import site_root  # noqa: E402
 ROOT = site_root(required=False)   # the site (.rtsite); needed by the GPU checks only
 sys.path.insert(0, str(CODE / "tools"))
+from rtlib import clock  # noqa: E402
+from rtlib.curves import GAIN_MS, Curves, class_of, layer_gain  # noqa: E402
 from rtlib.trackrun import TrackRun, sha256  # noqa: E402
 
 CRIT = {"resolve_nmse_db": -45.0, "resolve_unstored_share": 1e-4, "diffuse_nmse_db": -45.0,
@@ -42,15 +46,51 @@ def verdict(ok):
     return "pass" if ok else "FAIL"
 
 
-def solved_set_rule(tab, t, t0, t1, D1, LA, KEEP):
-    """Chains solved at tick t (RUN_FORMAT_4.md): a found tick in [t - keep, D_t]."""
-    Dt = min(t0 + math.ceil((t + LA - t0) / D1) * D1, t1)
-    ip, ft = tab["found_indptr"], tab["found_ticks"]
-    out = np.zeros(len(tab["ue"]), bool)
-    for j in range(len(out)):
-        f = ft[ip[j]:ip[j + 1]]
-        out[j] = bool(((f >= t - KEEP) & (f <= Dt)).any())
-    return out, Dt
+def free_gb() -> float:
+    """Memory free now: decoding a busy block takes up to 3 GB."""
+    if Path("/proc/meminfo").exists():
+        with open("/proc/meminfo") as f:                                       # what can be had without swapping, file cache included
+            return next(int(x.split()[1]) for x in f if x.startswith("MemAvailable")) / 2 ** 20
+    import ctypes
+    m = (ctypes.c_ulonglong * 8)(64)                                         # MEMORYSTATUSEX: length (and load), total, free, ...
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return m[2] / 2 ** 30
+
+
+def read_station(run_dir: str, st: str):
+    """Decodes every block of one station: (rows of its links in links.json, their curves, what is wrong)."""
+    R = TrackRun(run_dir); info, us = R.run, R.solve_us
+    t0, t1, BLK = (int(info["time"][k]) for k in ("start_ms", "stop_ms", "block_ms"))
+    passes = [n for n in (1, 3) if info["pass_status"].get(f"pass{n}") == "tracked"]
+    rows = [i for i, l in enumerate(R.links) if l["station"] == st]
+    curves, errs = Curves(len(rows), t0 * 1000 // us, (t1 - t0) * 1000 // us + 1), []
+    tabs = {n: R.chains(st, n) for n in passes}
+    cls = {n: class_of(tabs[n]["types"]) for n in passes}
+    for b in range(t0, t1 + 1, BLK):
+        b0, b1 = b * 1000 // us, min((b + BLK) * 1000 // us - 1, t1 * 1000 // us)
+        for q, l in enumerate(R.links[i] for i in rows):
+            got = {}
+            for n in passes:
+                where = f"{st}/{b} link {l['id']} pass {n}"
+                try:
+                    s = got[n] = R.decode(l["id"], n, b)
+                except Exception as e:                    # noqa: BLE001 (reported)
+                    errs.append(f"{where}: {type(e).__name__}: {e}"); continue
+                if s is None or not len(s["kn_tick"]):
+                    continue
+                tk, ch = s["kn_tick"], s["kn_chain"]
+                bad = [f"non-finite {f}" for f in ("kn_a", "kn_tau", "kn_fd", "kn_kt", "kn_kr") if not np.isfinite(np.asarray(s[f])).all()]
+                if tk.min() < b0 or tk.max() > b1:
+                    bad.append("steps outside the block")
+                if ch.max() >= len(tabs[n]["ue"]):
+                    bad.append("chain id beyond the table")
+                elif (tabs[n]["ue"][ch] != l["ue"]).any():
+                    bad.append("chains of another UE")
+                errs += [f"{where}: {x}" for x in bad]
+                if bad:
+                    got.pop(n)
+            curves.add(q, got, cls, l["tau_ref_s"] or 0.0, b0, b1)
+    return rows, curves.values, errs
 
 
 def main():
@@ -59,7 +99,7 @@ def main():
     ap.add_argument("--no-gpu", action="store_true")
     ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--diffuse-samples", type=int, default=4)
-    ap.add_argument("--series", action="store_true", help="only write check/series.npz again (no GPU), e.g. for a run checked before it held power_v")
+    ap.add_argument("--series", action="store_true", help="only write check/series.npz again, e.g. for a run checked before it held all the curves")
     a = ap.parse_args()
     run_dir = Path(a.run)
     out = run_dir / "check"; out.mkdir(exist_ok=True)
@@ -105,36 +145,14 @@ def main():
 
     # ---------------------------------------------------------------- decode, continuity, series
     links = R.links
-    nT = t1 - t0 + 1
-    power = np.zeros((len(links), nT), np.float64)        # V-V port, first + third pass
-    power_v = np.zeros((len(links), nT), np.float64)      # V transmitter, both receive ports: the path gain of the viewer
-    count = np.zeros((len(links), nT), np.int32)
-    errs = []
-    for st in stations:
-        tabs = {n: R.chains(st, n) for n in passes}
-        for b in starts:
-            for l in [l for l in links if l["station"] == st]:
-                for n in passes:
-                    try:
-                        s = R.link_store(l["id"], n, b)
-                    except Exception as e:                    # noqa: BLE001 (reported)
-                        errs.append(f"{st}/{b} link {l['id']} pass {n}: {type(e).__name__}: {e}"); continue
-                    if s is None:
-                        continue
-                    tk, ch = s["kn_tick"], s["kn_chain"]
-                    if len(tk) and (tk.min() < b or tk.max() > min(b + BLK - 1, t1)):
-                        errs.append(f"{st}/{b} link {l['id']} pass {n}: ticks outside the block")
-                    if len(ch) and ch.max() >= len(tabs[n]["ue"]):
-                        errs.append(f"{st}/{b} link {l['id']} pass {n}: chain id beyond the table")
-                    if len(ch) and (tabs[n]["ue"][ch] != l["ue"]).any():
-                        errs.append(f"{st}/{b} link {l['id']} pass {n}: chains of another UE")
-                    for f in ("kn_a", "kn_tau", "kn_fd", "kn_kt", "kn_kr"):
-                        if not np.isfinite(np.asarray(s[f])).all():
-                            errs.append(f"{st}/{b} link {l['id']} pass {n}: non-finite {f}")
-                    pw = np.abs(s["kn_a"][:, 0, 0]) ** 2
-                    np.add.at(power[l["id"]], tk - t0, pw)
-                    np.add.at(power_v[l["id"]], tk - t0, (np.abs(s["kn_a"][:, :, 0]) ** 2).sum(1))
-                    np.add.at(count[l["id"]], tk - t0, 1)
+    us = R.solve_us; k0, nT = t0 * 1000 // us, (t1 - t0) * 1000 // us + 1             # solving steps (rtlib.clock)
+    curves, errs = Curves(len(links), k0, nT), []
+    with ProcessPoolExecutor(max(1, min(len(stations), (os.cpu_count() or 2) // 2, int(free_gb() / 4)))) as pool:       # one station per process
+        for rows, values, bad in pool.map(read_station, [str(run_dir)] * len(stations), stations):
+            errs += bad
+            for k, v in values.items():
+                curves.values[k][rows] = v
+    power, count = curves.values["power_vv"].astype(np.float64), curves.values["count"]
     C["decode"] = {"value": {"errors": errs[:20], "n_errors": len(errs), "rows": int(count.sum())},
                    "criterion": "no error", "verdict": verdict(not errs)}
     present = count > 0
@@ -146,15 +164,18 @@ def main():
                                  "steps_over_3db": int((step > 3).sum()), "steps_over_10db": int((step > 10).sum()),
                                  "p999_db": float(np.quantile(step[both], 0.999)) if both.any() else None,
                                  "worst_db": float(step.max()) if step.size else None,
-                                 "worst_at": {"link": int(worst[0]), "tick": int(t0 + worst[1] + 1)},
+                                 "worst_at": {"link": int(worst[0]), "tick": clock.ms_of(k0 + int(worst[1]) + 1, us)}, "step_ms": us / 1000,
                                  "link_ticks_without_paths": int((~present).sum())},
                        "criterion": "information (real blockage switches give large steps; inspect the worst)",
                        "verdict": "info"}
     if a.series and errs:
         sys.exit(f"not every block decodes, series.npz left as it was: {errs[0]}")
-    np.savez_compressed(out / "series.npz", t0=t0, power_vv=power.astype(np.float32), power_v=power_v.astype(np.float32), count=count,
-                        link=np.array([l["id"] for l in links]))
-
+    series = {**curves.values, "count": count.astype(np.int32), "link": np.array([l["id"] for l in links]), "t0": t0, "step_ms": us / 1000}
+    try:
+        series.update(gains(R, info, "cpu" if a.no_gpu else "cuda"))
+    except Exception as e:                                                     # noqa: BLE001 (the other curves stand without it)
+        print(f"no channel gain in series.npz: {type(e).__name__}: {e}", flush=True)
+    np.savez_compressed(out / "series.npz", **series)
     if a.series:
         return print(f"{info['name']}: check/series.npz written; pack the project again (tools/pack_project.py) to renew its checksums")
 
@@ -162,7 +183,7 @@ def main():
     rows = [json.loads(x) for x in (run_dir / "monitor.jsonl").read_text().splitlines() if x.strip()]
     gap = [r for r in rows if r.get("check") == "store_gap"]
     lvs = [r for r in rows if r.get("check") == "launch_vs_solved"]
-    keys = [(r.get("tick"), r.get("station"), r.get("pass"), r.get("check")) for r in rows]
+    keys = [(r.get("tick"), r.get("station"), r.get("pass"), r.get("check"), r.get("launch")) for r in rows]
     alarms = sum(len(r["alarm"]) for r in gap)
     link_checks = len(gap) * max(1, len(links) // max(1, len(stations)))
     C["monitor"] = {"value": {"lines": len(rows), "duplicate_lines": len(keys) - len(set(keys)),
@@ -177,7 +198,7 @@ def main():
 
     # ---------------------------------------------------------------- GPU: re-solve from the chain tables
     if not a.no_gpu:
-        resolve_checks(R, run_dir, info, C, a, passes, stations, (t0, t1, BLK, PV, D1, LA, KEEP), power)
+        resolve_checks(R, info, C, a, passes, stations, power)
 
     # ---------------------------------------------------------------- sizes, verdict, summary
     sizes = {}
@@ -195,71 +216,55 @@ def main():
     sys.exit(0 if res["verdict"] == "pass" else 2)
 
 
-def resolve_checks(R, run_dir, info, C, a, passes, stations, tm, power):
-    t0, t1, BLK, PV, D1, LA, KEEP = tm
-    import sionna.rt as rt
-    from rtlib import diffuse_track as dt
-    from rtlib.devices import ISO_VH, ArraySpec
-    from rtlib.materials import load_library
-    from rtlib.scene import load_campus
-    from rtlib.track import LiveIds, evaluate, set_devices
-    from rtlib.world import load_world
-    from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
+def gains(R, info, device: str) -> dict:
+    """gain_db [link, one value every GAIN_MS] of the run's own antennas, by the export's code; the diffuse preview is
+    included where the run has one that fits them."""
+    from rtlib import exportspec as xs
+    from track_export import Exporter
+    T, us = info["time"], R.solve_us
+    ask = {"step_ms": max(GAIN_MS, us / 1000), "device": device}
+    try:
+        p = xs.plan(info, R.links, R.stations, R.objects, {**ask, "diffuse": "preview"})
+    except xs.ExportError:
+        p = xs.plan(info, R.links, R.stations, R.objects, ask)
+    ex = Exporter(R, p); row = {l["id"]: k for k, l in enumerate(R.links)}
+    out = np.full((len(R.links), len(p.ticks)), np.nan, np.float32); Q = p.ue_element.num_slants
+    for name, ls in ex.by_station.items():
+        ex.open(name)
+        for i in range(0, len(p.ticks), ex.batch):
+            for l, ti, h, _ in ex.channels(ls, p.ticks[i:i + ex.batch], None, i):
+                g = layer_gain(h.reshape(p.F, Q, -1))
+                out[row[l["id"]], ti] = 10 * np.log10(g) if g > 0 else np.nan
+    return {"gain_db": out, "gain_step_ms": p.step_ms, "gain_diffuse": np.array(p.diffuse)}
 
-    sc = info["scene"]; lib_v = info["library_version"]
-    scene, _ = load_campus(sc["version"], sc.get("detail", "simple"), sc.get("clutter", True), lib_v, rt_dir=sc.get("rt_dir", "rt"))
-    world = load_world(info["world"]["spec"])
-    agents = None
-    if world.agent_parts():
-        from rtlib.agents import AgentObjects
-        agents = AgentObjects(scene, world.agent_parts(), load_library(lib_v), info["frequency_hz"])
-    dyn_ids = {int(o.object_id): int(ag) for o, ag in zip(agents.objs, agents.agent)} if agents is not None else {}
-    ids = LiveIds(scene, R.objects)
-    SBCandidateGenerator.MIN_SPEC_COUNT_SIZE = 100_000_000
-    solver = rt.PathSolver()
-    st_pos = {s["name"]: s for s in R.stations}
-    ue_set = set(info.get("ue_ids") or [])
 
-    def pose(t):
-        if agents is None:
-            return None
-        ps = world.pose(t); agents.set_poses(ps.position, ps.yaw, ps.velocity, ps.present); return ps
-
-    def ue_rows(t):
-        uid, pos, vel, _ = world.ue_state(t)
-        o = [i for i in np.argsort(uid) if not ue_set or int(uid[i]) in ue_set]
-        return [int(uid[i]) for i in o], pos[o], vel[o]
-
-    def live_tab(tab):
-        return {**tab, "objects": ids.live(tab["objects"]), "ue": tab["ue"].astype(np.int64)}
-
+def resolve_checks(R, info, C, a, passes, stations, power):
+    """Solve sampled links and times again from the chain tables and the run's own scene and world."""
+    from track_common import Solving, diffuse_active, solved_set_rule, window
+    w = window(info); t0, t1, PV = w["start_ms"], w["stop_ms"], w["preview_ms"]
+    G = Solving(R); st_pos = {s["name"]: s for s in R.stations}
     rng = np.random.default_rng(20261220)
-    links = R.links
-    # samples: ticks spread over the window, links drawn among those with stored paths there
-    ticks = np.linspace(t0, t1, a.samples).round().astype(int)
+    # samples: steps spread over the window, links drawn among those with stored paths there
+    k0 = t0 * 1000 // R.solve_us
     samples = []
-    for t in ticks:
-        cand = [l["id"] for l in links if power[l["id"], t - t0] > 0]
+    for k in np.linspace(0, power.shape[1] - 1, a.samples).round().astype(int):
+        cand = [l["id"] for l, p in zip(R.links, power[:, k]) if p > 0]
         if cand:
-            samples.append((int(rng.choice(cand)), int(t)))
+            samples.append((int(rng.choice(cand)), clock.ms_of(k0 + int(k), R.solve_us)))
     nm, unstored, rows = [], [], []
     for lid, t in samples:
         l = R._link[lid]; st = l["station"]
-        ps = pose(t); uid, pos, vel = ue_rows(t); row_of = {u: k for k, u in enumerate(uid)}
-        if l["ue"] not in row_of:
+        uid, pos, vel, _ = G.ue_rows(t)
+        if l["ue"] not in uid:
             continue
-        set_devices(scene, st, st_pos[st]["position"], np.zeros(3), pos, vel, ISO_VH)
         for n in passes:
-            tab = live_tab(R.chains(st, n))
+            tab = G.live_tab(R.chains(st, n))
             stored = R.paths_at(lid, t, passes=(n,))
-            act, Dt = solved_set_rule(tab, t, t0, t1, D1, LA, KEEP)
+            act, _ = solved_set_rule(tab, t, w)
             sel = np.nonzero(act & (tab["ue"] == l["ue"]))[0]
             if not len(sel):
                 continue
-            r = evaluate(solver, scene, tab, sel, np.full(len(sel), row_of[l["ue"]], np.int64),
-                         diffraction=bool(info[f"pass{n}"].get("diffraction", True)), strict_objects=(n != 3))
-            if n == 3:
-                pass                                       # the run's transmission filter is applied in the store
+            r = G.solve([st_pos[st]], [tab], [sel], t, n, uid, pos, vel)[0]
             got = {int(c): k for k, c in enumerate(r["chain"])}
             sa = stored["a"]; sc_ = stored["chain"]
             m = [k for k, c in enumerate(sc_) if int(c) in got]
@@ -282,38 +287,17 @@ def resolve_checks(R, run_dir, info, C, a, passes, stations, tm, power):
                     "verdict": verdict(bool(nm) and max(nm) <= CRIT["resolve_nmse_db"] and max(unstored) <= CRIT["resolve_unstored_share"])}
 
     # ---------------------------------------------------------------- diffuse: re-solve against the preview
-    p2 = info.get("pass2")
-    if not p2 or info["pass_status"].get("pass2") != "scatterers":
+    if not info.get("pass2") or info["pass_status"].get("pass2") != "scatterers":
         C["diffuse"] = {"value": None, "criterion": "no diffuse pass", "verdict": "skipped"}
         return
-    D2 = int(info["time"]["diffuse_discovery_ms"])
-    pts = np.linspace(t0 // PV, t1 // PV, a.diffuse_samples).round().astype(int) * PV
+    from rtlib.devices import ArraySpec
     drows, dn = [], []
-    for k, t in enumerate(pts):
-        st = stations[k % len(stations)]
-        tab = R.chains(st, 2)
-        pa = live_tab(tab)
-        pa["vloc"] = tab["vloc"]; pa["probs"] = tab["probs"]; pa["dyn"] = tab["dyn"]
-        ps = pose(int(t)); uid, pos, vel = ue_rows(int(t)); row_of = {u: j for j, u in enumerate(uid)}
-        act, Dt = solved_set_rule(tab, int(t), t0, t1, D1, LA, KEEP)
-        ip, ft = tab["found_indptr"], tab["found_ticks"]
-        near = int(t) // D2 * D2
-        dyn_ok = np.array([near in ft[ip[j]:ip[j + 1]] for j in range(len(act))], bool)
-        act &= np.where(tab["dyn"], dyn_ok, tab["first_ms"] <= t + KEEP) & np.isin(tab["ue"], list(row_of))
-        sel = np.nonzero(act)[0]
-        for nme in list(scene.transmitters):
-            scene.remove(nme)
-        for nme in list(scene.receivers):
-            scene.remove(nme)
-        scene.tx_array = ArraySpec.from_dict(st_pos[st]["traced_ports"]["pass2"]).to_sionna(); scene.rx_array = ISO_VH.to_sionna()
-        b = st_pos[st]
-        scene.add(rt.Transmitter(name=st, position=[float(v) for v in b["position"]], orientation=[float(v) for v in b["orientation"]]))
-        for i, (p, v) in enumerate(zip(pos, vel)):
-            scene.add(rt.Receiver(name=f"rx{i}", position=[float(x) for x in p], orientation=[0.0, 0.0, 0.0],
-                                  velocity=[float(x) for x in v]))
-        r = dt.solve(solver, scene, pa, sel, np.array([row_of[u] for u in tab["ue"][sel]], np.int64),
-                     int(tab["samples_per_src"]), dyn_ids=dyn_ids, pose=ps)
-        pv = R.preview(st, int(t))
+    for k, t in enumerate(np.linspace(t0 // PV, t1 // PV, a.diffuse_samples).round().astype(int) * PV):
+        t = int(t); b = st_pos[stations[k % len(stations)]]; st = b["name"]
+        tab = R.chains(st, 2); uid, pos, vel, _ = G.ue_rows(t); ps = G.pose(t)
+        sel = np.nonzero(diffuse_active(tab, t, w) & np.isin(tab["ue"], uid))[0]
+        r = G.solve_diffuse(b, tab, sel, t, ps, uid, pos, vel, ArraySpec.from_dict(b["traced_ports"]["pass2"]), b["orientation"])
+        pv = R.preview(st, t)
         if "p2_chain" not in pv:
             continue
         got = {int(c): j for j, c in enumerate(r["chain"])}
@@ -323,7 +307,7 @@ def resolve_checks(R, run_dir, info, C, a, passes, stations, tm, power):
         den = float((np.abs(pv["p2_a"]) ** 2).sum())
         e = 10 * math.log10(max(num, 1e-300) / max(den, 1e-300)) if den > 0 else None
         dn.append(e if e is not None else -300.0)
-        drows.append({"station": st, "tick": int(t), "solved": int(len(r["chain"])), "preview": int(len(pv["p2_chain"])),
+        drows.append({"station": st, "tick": t, "solved": int(len(r["chain"])), "preview": int(len(pv["p2_chain"])),
                       "preview_not_resolved": int(len(pv["p2_chain"]) - len(m)), "nmse_db": e})
     C["diffuse"] = {"value": {"samples": drows, "worst_nmse_db": max(dn) if dn else None},
                     "criterion": f"preview paths equal a fresh solve from the scatterer set (NMSE <= {CRIT['diffuse_nmse_db']} dB, none missing)",

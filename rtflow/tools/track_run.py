@@ -1,11 +1,15 @@
-"""Tracked world run (format campus_rt.rt_run/4, RUN_FORMAT_4.md): production mode of path tracking (item 66).
+"""Tracked world run (format campus_rt.rt_run/5, RUN_FORMAT_4.md): production mode of path tracking (item 66).
 
 One process, one GPU, one world window. Every `discovery_ms` the first pass (and the third, if any) is launched from
 every station to every UE present and its chains join the station's pool; every `diffuse_discovery_ms` the diffuse
-pass is launched and its chains (fixed scatterers) join the diffuse pool. Every 1 ms tick the first/third-pass pool is
-solved (sionna-rt 2.2.1+weber.3, PathSolver.evaluate_chains) and the solutions are stored per link in blocks of
-`block_ms`. Discovery runs one step ahead, so chains found at D are also solved in (D - discovery_ms, D]. A chain
-leaves the solved pool `keep_ms` after the last discovery that found it. Every `preview_ms` the strongest paths of all
+pass is launched and its chains (fixed scatterers) join the diffuse pool. Every `solve_ms` (1 ms by default, a fraction of
+a ms if asked; rtlib.clock) the first/third-pass pool is solved, all stations in one call (sionna-rt 2.2.1+weber.3,
+PathSolver.evaluate_chains), and the solutions are stored per link in blocks of `block_ms`. Discovery runs `lookahead_ms`
+ahead of solving. A chain leaves the solved pool `keep_ms` after the last discovery that found it. Files are encoded and
+written by a second thread, so the GPU does not wait for the disk.
+
+Moving bodies cut a path (`blockage` "cut") or shade it ("knife_edge", rtlib.blockage): then every second discovery and the
+solving of the paths that touch no body leave the bodies out of the scene, and the bodies near a path weaken it. Every `preview_ms` the strongest paths of all
 passes, with their points, are stored for viewing (the diffuse pass is solved only there; it is re-solved on export).
 
 Monitor (monitor.jsonl, one line per discovery and station): the power share of launched paths whose chain no earlier
@@ -32,13 +36,14 @@ import platform
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 CODE = Path(__file__).resolve().parents[1]          # rtflow/ (this checkout)
 sys.path.insert(0, str(CODE))
-from rtlib import jobspec  # noqa: E402
+from rtlib import clock, jobspec  # noqa: E402
 from rtlib.paths import code_version, site_id, site_root, site_version  # noqa: E402
 ROOT = site_root()                 # the site (.rtsite): scene, channels, jobs, runs, results
 sys.path.insert(0, str(CODE / "tools"))
@@ -96,6 +101,7 @@ def main():
         sys.exit(f"path tracking needs sionna-rt 2.2.1+weber.3, this env has {have}")
     D1, D2, PV, BLK, KEEP, LA = (cfg[k] for k in ("discovery_ms", "diffuse_discovery_ms", "preview_ms", "block_ms",
                                                     "keep_ms", "lookahead_ms"))
+    US = clock.solve_us(cfg)                       # the solving interval, microseconds; solving steps count from time 0
     assert D2 % D1 == 0 and PV % D2 == 0 and BLK % D1 == 0 and LA % D1 == 0, "spacings must be multiples"
     from stage3_run import GpuPeak
     mon = GpuPeak(); mon.start()
@@ -108,7 +114,8 @@ def main():
     from rtlib.materials import load_library
     from rtlib.scene import load_campus, scene_xml
     from rtlib.solver import GuardConfig, GuardedTracer, TraceConfig
-    from rtlib.track import LiveIds, Pool, chains_of_raw, evaluate, set_devices
+    from rtlib.blockage import shading_of
+    from rtlib.track import LiveIds, Pool, chains_of_raw, solve_stations
     from rtlib.trackrun import FORMAT, PREVIEW_FORMAT, BlockWriter, save_chains, sha256
     from rtlib.world import load_world
 
@@ -138,6 +145,7 @@ def main():
         from rtlib.agents import AgentObjects
         agents = AgentObjects(scene, world.agent_parts(), load_library(lib_v), grid["carrier_hz"])
     dyn_ids = {int(o.object_id): int(ag) for o, ag in zip(agents.objs, agents.agent)} if agents is not None else {}
+    shade = shading_of(agents, dyn_ids, grid["carrier_hz"]) if cfg["blockage"] == "knife_edge" else None
 
     # stable object ids: rank of the object's name (as tools/world_run.py)
     names = sorted(scene.objects)
@@ -206,14 +214,14 @@ def main():
            "scene": sc, "library_version": lib_v, "frequency_hz": grid["carrier_hz"],
            "world": {"kind": world.kind, "ue_orientation": job["world"].get("ue_orientation", "random"),
                      "spec": job["world"]},
-           "time": {"tick_s": 1e-3, "start_ms": t0_ms, "stop_ms": t1_ms, "solve_ms": 1, "discovery_ms": D1,
+           "time": {"start_ms": t0_ms, "stop_ms": t1_ms, "solve_ms": clock.ms_of(1, US), "discovery_ms": D1,
                     "diffuse_discovery_ms": D2, "lookahead_ms": LA, "keep_ms": KEEP, "block_ms": BLK, "preview_ms": PV},
            "pass1": job["pass1"], "pass2": job.get("pass2"), "pass3": job.get("pass3"),
            "pass_status": {"pass1": "tracked", "pass2": "scatterers" if p2 else "not_requested",
                            "pass3": "tracked" if tr3 else ("not_applicable" if job.get("pass3") else "not_requested")},
            "guard": job.get("guard", {}), "preview_top": cfg["preview_top"], "miss_alarm": cfg["miss_alarm"],
            "preview_diffuse": {k: cfg[f"preview_diffuse_{k}"] for k in ("share", "max", "min")},
-           "vary_seed": cfg["vary_seed"],
+           "vary_seed": cfg["vary_seed"], "launch_max": cfg["launch_max"], "launch_new_share": cfg["launch_new_share"], "blockage": cfg["blockage"],
            "object_ids": "stable: rank of the object name",
            "system": {"panel": panel.to_dict(), "ue": ue_ant.to_dict(),
                       **{k: grid[k] for k in ("num_prb", "scs_hz", "rbg_size")}},
@@ -249,11 +257,11 @@ def main():
         if mon_path.exists() and mon_path.stat().st_size > S.get("monitor_bytes", 0):
             with open(mon_path, "r+b") as f:
                 f.truncate(S.get("monitor_bytes", 0))
-        print(f"resuming at tick {S['next_solve']} (last discovery {S['last_disc']}, session {S['sessions']})", flush=True)
+        print(f"resuming at {clock.ms_of(S['next_solve'], US)} ms (last discovery {S['last_disc']}, session {S['sessions']})", flush=True)
     else:
         S = {"pools": {(b["name"], n): Pool(depth[n]) for b in stations for n in passes},
              "dpools": {b["name"]: dt.DiffusePool(p2["max_depth"]) for b in stations} if p2 else {},
-             "next_solve": t0_ms, "last_disc": None, "blocks": {}, "seconds": {}, "link_power": {},
+             "next_solve": t0_ms * 1000 // US, "last_disc": None, "blocks": {}, "seconds": {}, "link_power": {},
              "sessions": 1, "monitor_bytes": 0, "elapsed_before": 0.0}
         (out / "run.json").write_text(json.dumps(strict({**run, "complete": False}), indent=1))
     pools, dpools = S["pools"], S["dpools"]
@@ -262,11 +270,12 @@ def main():
     def tic(k, t):
         sec[k] = sec.get(k, 0.0) + (time.time() - t)
 
-    def pose(tick):
+    def pose(t, bare=False):
+        """Place the bodies as they stand at t ms (bare: take them out of the scene)."""
         if agents is None:
             return None
-        ps = world.pose(tick)
-        agents.set_poses(ps.position, ps.yaw, ps.velocity, ps.present)
+        ps = world.pose(t)
+        agents.set_poses(ps.position, ps.yaw, ps.velocity, np.zeros_like(ps.present) if bare else ps.present)
         return ps
 
     def ue_rows(tick):
@@ -292,103 +301,130 @@ def main():
                max_num_paths_per_src=int(p2["max_num_paths_per_src"]), synthetic_array=True, los=False,
                specular_reflection=True, diffuse_reflection=True, refraction=False, diffraction=False,
                edge_diffraction=False, diffraction_lit_region=True, seed=int(p2["seed"])) if p2 else None
-    monitor = open(out / "monitor.jsonl", "a")
-    garr_cache = {}
+    monitor = open(out / "monitor.jsonl", "a" if S["last_disc"] is not None else "w")       # a run from the start keeps no older lines
     launched = {}                                  # (station, pass) -> (pool idx, link, power) at the last discovery
     writers = {}
 
     def block_start(t):
         return t0_ms + (t - t0_ms) // BLK * BLK
 
+    # Files are written by one second thread, in order. What it needs is copied first; it alone touches S["blocks"].
+    pen, waiting = ThreadPoolExecutor(1), []
+
+    def hand_over(job, *a):
+        """Queue a write; wait first if more than one block is still waiting, so memory stays bounded. Errors surface here."""
+        while waiting and (waiting[0].done() or len(waiting) > 2 * len(stations) + 2):
+            tt = time.time(); waiting.pop(0).result(); tic("wait_for_disk", tt)
+        waiting.append(pen.submit(job, *a))
+
+    def to_stable(o):
+        o = np.asarray(o, np.int64)
+        return np.where(o >= 0, stable_of_live[np.clip(o, 0, len(stable_of_live) - 1)], -1)
+
     def flush(bstart):
-        for b in stations:
-            w = writers.pop(b["name"], None)
-            if w is None:
-                continue
-            p = out / "paths" / b["name"] / f"{bstart:07d}.npz"
-            tt = time.time(); info = w.write(p, tau_ref); tic("write_paths", tt)
-            S["blocks"][f"{b['name']}/{bstart:07d}"] = {"sha256": sha256(p), "bytes": p.stat().st_size, "links": info}
         tt = time.time()
-        for (st, n), pool in pools.items():
-            save_chains(out / "chains" / f"{st}_pass{n}.npz", pool.arrays(), stable_of_live)
-        for st, dp in dpools.items():
-            a = dp.arrays()
-            save_chains(out / "chains" / f"{st}_pass2.npz", a, stable_of_live,
-                        {"vloc": a["vloc"].astype(np.float32), "probs": a["probs"].astype(np.float32),
-                         "dyn": a["dyn"], "samples_per_src": np.array(int(p2["samples_per_src"]))})
-        tic("write_chains", tt)
-        ck.parent.mkdir(exist_ok=True)
-        arrs = {}
-        def to_stable(o):
-            o = np.asarray(o, np.int64)
-            return np.where(o >= 0, stable_of_live[np.clip(o, 0, len(stable_of_live) - 1)], -1)
-        for (st, n), pool in pools.items():
-            arrs.update({f"p_{st}_{n}_{k}": (to_stable(v) if k == "objects" else v) for k, v in pool.arrays().items()})
-        for st, dp in dpools.items():
-            a = dp.arrays()
-            arrs.update({f"d_{st}_{k}": (to_stable(a[k]) if k == "objects" else a[k])
-                         for k in ("ue", "types", "objects", "prims", "le", "found_indptr", "found_ticks", "vloc", "probs", "dyn")})
-        tmpz = ckp.with_suffix(".tmp.npz"); np.savez(tmpz, **arrs); tmpz.replace(ckp)
+        full = {("p", st, n): pool.arrays() for (st, n), pool in pools.items()}
+        full.update({("d", st, 2): dict(dp.arrays()) for st, dp in dpools.items()})
         monitor.flush()
         S["monitor_bytes"] = monitor.tell()
         S["elapsed_at_ck"] = S["elapsed_before"] + time.time() - t_start
         S["gpu_peak_mib"] = max(S.get("gpu_peak_mib", 0), mon.peak_mib or 0)
+        state = pickle.dumps({k: v for k, v in S.items() if k not in ("pools", "dpools", "blocks")})
+        ws = {b["name"]: writers.pop(b["name"], None) for b in stations}
+        tic("copy_for_disk", tt)
+        hand_over(write_block, bstart, ws, full, state, dict(sec), S["elapsed_at_ck"], S["sessions"])
+        print(f"block {bstart} handed over; {time.time() - t_start:.0f}s; " + ", ".join(f"{k} {v:.0f}s" for k, v in sec.items()), flush=True)
+
+    def write_block(bstart, ws, full, state, stages, el, sessions):
+        for st, w in ws.items():
+            if w is None:
+                continue
+            p = out / "paths" / st / f"{bstart:07d}.npz"
+            info = w.write(p, tau_ref)
+            S["blocks"][f"{st}/{bstart:07d}"] = {"sha256": sha256(p), "bytes": p.stat().st_size, "links": info}
+        arrs = {}
+        for (kind, st, n), a in full.items():
+            extra = {"vloc": a["vloc"].astype(np.float32), "probs": a["probs"].astype(np.float32), "dyn": a["dyn"],
+                     "samples_per_src": np.array(int(p2["samples_per_src"]))} if kind == "d" else None
+            save_chains(out / "chains" / f"{st}_pass{n}.npz", a, stable_of_live, extra)
+            pre = f"p_{st}_{n}_" if kind == "p" else f"d_{st}_"
+            keep = ("ue", "types", "objects", "prims", "le", "found_indptr", "found_ticks") + (("vloc", "probs", "dyn") if kind == "d" else ())
+            arrs.update({pre + k: (to_stable(a[k]) if k == "objects" else a[k]) for k in keep})
+        ck.parent.mkdir(exist_ok=True)
+        tmpz = ckp.with_suffix(".tmp.npz"); np.savez(tmpz, **arrs); tmpz.replace(ckp)
         tmp = ck.with_suffix(".tmp")
-        tmp.write_bytes(pickle.dumps({k: v for k, v in S.items() if k not in ("pools", "dpools")})); tmp.replace(ck)
-        done_ms = bstart + BLK - t0_ms; el = S["elapsed_at_ck"]
+        tmp.write_bytes(pickle.dumps({**pickle.loads(state), "blocks": S["blocks"]})); tmp.replace(ck)
+        done_ms = min(bstart + BLK - t0_ms, t1_ms - t0_ms + 1)
         prog = {"name": job["name"], "block_written": bstart, "ticks_done": done_ms, "ticks_total": t1_ms - t0_ms + 1,
-                "seconds": round(el), "sessions": S["sessions"],
+                "seconds": round(el), "sessions": sessions,
                 "eta_seconds": round(el / max(done_ms, 1) * (t1_ms - t0_ms + 1 - done_ms)),
-                "updated": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "seconds_per_stage": {k: round(v) for k, v in sec.items()}}
+                "updated": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "seconds_per_stage": {k: round(v) for k, v in stages.items()}}
         (out / "progress.tmp").write_text(json.dumps(prog, indent=1)); (out / "progress.tmp").replace(out / "progress.json")
-        print(f"block {bstart} written; {time.time() - t_start:.0f}s; " +
-              ", ".join(f"{k} {v:.0f}s" for k, v in sec.items()), flush=True)
+
+    def save_preview(p, arrays):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(p, **arrays)
+
+    # ------------------------------------------------------------------ solving
+    def solve_chains(t, n, sels, uid, pos, vel, points=False):
+        """The chains sels[station] of pass n at t ms: {station: result} (rtlib.track.solve_stations). The bodies stay in place."""
+        res = solve_stations(solver, scene, stations, [pools[(b["name"], n)].live() for b in stations], [sels[b["name"]] for b in stations],
+                             uid, pos, vel, pose=lambda bare: pose(t, bare), shade=shade, points=points, strict_objects=(n != 3),
+                             diffraction=bool(job[f"pass{n}"].get("diffraction", True)))
+        return {b["name"]: r for b, r in zip(stations, res)}
 
     def discover(D):
-        ps = pose(D)
+        bare = shade is not None and ((D - t0_ms) // D1) % 2 == 1        # shaded paths: a launch among the bodies cannot find what they hide
+        ps = pose(D, bare)
         uid, pos, vel = ue_rows(D)
-        back = []
+        back = {}
         for b in stations:
             st = b["name"]
             for n, tr in ((1, tr1), (3, tr3)):
                 if tr is None:
                     continue
-                if cfg["vary_seed"]:
-                    # a new ray set at every discovery: found chains are solved deterministically, so only coverage
-                    # changes; with one seed every launch samples the same rays and misses the same chains (LESSONS 65)
-                    from dataclasses import replace as _replace
-                    tr.cfg = _replace(tr.cfg, seed=int(job[f"pass{n}"]["seed"]) + (D - t0_ms) // D1)
-                tt = time.time()
-                raw = tr.trace(b["position"], np.zeros(3), pos, tx_ports=ISO_VH, rx_ports=ISO_VH, rx_velocities=vel,
-                               tx_name=st)
-                tic(f"launch_p{n}", tt)
-                if n == 3:
-                    from rtlib.transmission import transmitted_mask
-                    keep, _ = transmitted_mask(raw, allowed3)
-                    raw = raw.masked(keep)
-                # chains_of_raw maps stored ids back to live ones: hand it stable ids
-                raw.objects = np.where(raw.objects >= 0, stable_of_live[np.clip(raw.objects, 0, len(stable_of_live) - 1)], -1)
-                ch = chains_of_raw(raw, ids)
-                ue = np.asarray(uid, np.int64)[ch["row"]]
-                pool = pools[(st, n)]
-                n0 = len(pool)
-                idx = pool.add(ue, ch, D)
-                garr_cache.pop((st, n), None)
-                a_l = raw.a[ch["row"], :, :, ch["slot"]]
-                pw = (np.abs(a_l) ** 2).sum((1, 2))
-                lk = np.array([link_of[(st, int(u))] for u in ue], np.int64)
-                launched[(st, n, D)] = (idx, lk, pw)
-                if S["last_disc"] is not None:
-                    newc = np.unique(idx[idx >= n0])
-                    if len(newc):
-                        back.append((st, n, newc))
-                if S["last_disc"] is not None:
+                found, hits = [], ([], [], [])
+                for again in range(cfg["launch_max"] if n == 1 else 1):
+                    if cfg["vary_seed"]:
+                        # a new ray set at every launch: found chains are solved deterministically, so only coverage
+                        # changes; with one seed every launch samples the same rays and misses the same chains (LESSONS 65)
+                        from dataclasses import replace as _replace
+                        tr.cfg = _replace(tr.cfg, seed=int(job[f"pass{n}"]["seed"]) + (D - t0_ms) // D1 + 1_000_003 * again)
+                    tt = time.time()
+                    raw = tr.trace(b["position"], np.zeros(3), pos, tx_ports=ISO_VH, rx_ports=ISO_VH, rx_velocities=vel,
+                                   tx_name=st)
+                    tic(f"launch_p{n}", tt)
+                    if n == 3:
+                        from rtlib.transmission import transmitted_mask
+                        keep, _ = transmitted_mask(raw, allowed3)
+                        raw = raw.masked(keep)
+                    # chains_of_raw maps stored ids back to live ones: hand it stable ids
+                    raw.objects = np.where(raw.objects >= 0, stable_of_live[np.clip(raw.objects, 0, len(stable_of_live) - 1)], -1)
+                    ch = chains_of_raw(raw, ids)
+                    ue = np.asarray(uid, np.int64)[ch["row"]]
+                    pool = pools[(st, n)]
+                    n0 = len(pool)
+                    idx = pool.add(ue, ch, D)
+                    pw = (np.abs(raw.a[ch["row"], :, :, ch["slot"]]) ** 2).sum((1, 2))
+                    lk = np.array([link_of[(st, int(u))] for u in ue], np.int64)
+                    for h_, v in zip(hits, (idx, lk, pw)):
+                        h_.append(v)
                     new = idx >= n0
+                    found.append(np.unique(idx[new]))
                     per = {int(l): float(pw[(lk == l) & new].sum() / max(pw[lk == l].sum(), 1e-300)) for l in np.unique(lk)}
-                    worst = max(per.values()) if per else 0.0
-                    monitor.write(json.dumps({"tick": D, "station": st, "pass": n, "chains": len(pool),
-                                              "new_share_max": worst, "new_share_median": float(np.median(list(per.values()))) if per else 0.0}) + "\n")
+                    S["launches"] = S.get("launches", 0) + 1
+                    if S["last_disc"] is not None or again:
+                        monitor.write(json.dumps({"tick": D, "station": st, "pass": n, "chains": len(pool), **({"launch": again} if again else {}),
+                                                  "new_share_max": max(per.values()) if per else 0.0,
+                                                  "new_share_median": float(np.median(list(per.values()))) if per else 0.0}) + "\n")
+                    if not per or max(per.values()) <= cfg["launch_new_share"]:
+                        break                              # what a launch finds new is what the ones before it missed
+                launched[(st, n, D)] = tuple(np.concatenate(x) for x in hits)
+                if S["last_disc"] is not None and sum(len(x) for x in found):
+                    back[(st, n)] = np.concatenate(found)
             if p2 and D % D2 == 0:
+                if bare:
+                    ps = pose(D)                              # scatterers on bodies are launched with the bodies in place
                 tt = time.time()
                 dp = dpools[st]; n0 = len(dp); new_pw, all_pw = {}, {}
                 for i in range(0, len(uid), cfg["diffuse_batch"]):
@@ -411,72 +447,60 @@ def main():
                     monitor.write(json.dumps({"tick": D, "station": st, "pass": 2, "chains": len(dp),
                                               "new_share_max": max(per.values()),
                                               "new_share_median": float(np.median(list(per.values())))}) + "\n")
+                if bare:
+                    pose(D, True)
         Dg = D - LA - D1                             # the latest tick that discovery at D no longer reaches
         if back and Dg >= t0_ms:
-            pose(Dg)
             uidp, posp, velp = ue_rows(Dg)
-            rowp = {u: k for k, u in enumerate(uidp)}
-            for st, n, newc in back:
-                pa = pools[(st, n)].arrays()
-                sel = newc[np.isin(pa["ue"][newc], list(rowp))]
-                if not len(sel):
+            for n in passes:
+                new = {b["name"]: back.get((b["name"], n), np.zeros(0, np.int64)) for b in stations}
+                new = {st: c[np.isin(pools[(st, n)].live()["ue"][c], uidp)] for st, c in new.items()}
+                if not sum(len(c) for c in new.values()):
                     continue
-                b = next(x for x in stations if x["name"] == st)
-                set_devices(scene, st, b["position"], np.zeros(3), posp, velp, ISO_VH)
                 tt = time.time()
-                r = evaluate(solver, scene, pa, sel, np.array([rowp[u] for u in pa["ue"][sel]], np.int64),
-                             diffraction=bool(job[f"pass{n}"].get("diffraction", True)), strict_objects=(n != 3))
+                res = solve_chains(Dg, n, new, uidp, posp, velp)
                 tic("gapcheck", tt)
-                if not len(r["chain"]):
-                    continue
-                lk = np.array([link_of[(st, int(u))] for u in pa["ue"][r["chain"]]], np.int64)
-                pw_ = (np.abs(r["a"]) ** 2).sum((1, 2))
-                ref = S["link_power"].get((st, n, Dg), {})
-                per = {int(l): float(pw_[lk == l].sum() / max(ref.get(int(l), 0.0) + pw_[lk == l].sum(), 1e-300))
-                       for l in np.unique(lk)}
-                monitor.write(json.dumps({"tick": Dg, "station": st, "pass": n, "check": "store_gap",
-                                          "share_max": max(per.values()), "share_median": float(np.median(list(per.values()))),
-                                          "alarm": [l for l, v in per.items() if v > cfg["miss_alarm"]]}) + "\n")
+                for st, r in res.items():
+                    if not len(r["chain"]):
+                        continue
+                    lk = np.array([link_of[(st, int(u))] for u in pools[(st, n)].live()["ue"][r["chain"]]], np.int64)
+                    pw_ = (np.abs(r["a"]) ** 2).sum((1, 2))
+                    ref = S["link_power"].get((st, n, Dg), {})
+                    per = {int(l): float(pw_[lk == l].sum() / max(ref.get(int(l), 0.0) + pw_[lk == l].sum(), 1e-300))
+                           for l in np.unique(lk)}
+                    monitor.write(json.dumps({"tick": Dg, "station": st, "pass": n, "check": "store_gap",
+                                              "share_max": max(per.values()), "share_median": float(np.median(list(per.values()))),
+                                              "alarm": [l for l, v in per.items() if v > cfg["miss_alarm"]]}) + "\n")
         S["last_disc"] = D
 
-    def solve(t):
-        ps = pose(t)
+    def solve(step):
+        t = clock.ms_of(step, US)
         uid, pos, vel = ue_rows(t)
         row_of = {u: k for k, u in enumerate(uid)}
         prev = t % PV == 0
         blk = block_start(t)
+        got_, pv = {}, {b["name"]: {} for b in stations}
+        for n in passes:
+            sels = {}
+            for b in stations:
+                pa = pools[(b["name"], n)].live()
+                sels[b["name"]] = np.nonzero(np.isin(pa["ue"], uid) & (pa["last_ms"] >= t - KEEP))[0]
+            tt = time.time()
+            got_[n] = solve_chains(t, n, sels, uid, pos, vel, points=prev)
+            tic(f"solve_p{n}", tt)
         for b in stations:
             st = b["name"]
-            w = writers.setdefault(st, BlockWriter(st, blk, min(blk + BLK - 1, t1_ms)))
-            pv = {}
+            w = writers.setdefault(st, BlockWriter(st, blk, clock.ms_of(min((blk + BLK) * 1000 // US - 1, t1_ms * 1000 // US), US)))
             for n in passes:
-                g = (st, n)
-                if g not in garr_cache:
-                    garr_cache[g] = pools[g].arrays()
-                    ip, ft = garr_cache[g]["found_indptr"], garr_cache[g]["found_ticks"]
-                    garr_cache[g]["last_ms"] = ft[ip[1:] - 1] if len(ft) else np.zeros(0, np.int64)
-                pa = garr_cache[g]
-                active = np.isin(pa["ue"], list(row_of)) & (pa["last_ms"] >= t - KEEP)
-                sel = np.nonzero(active)[0]
-                set_devices(scene, st, b["position"], np.zeros(3), pos, vel, ISO_VH)
-                tt = time.time()
-                if len(sel):
-                    r = evaluate(solver, scene, pa, sel, np.array([row_of[u] for u in pa["ue"][sel]], np.int64),
-                                 diffraction=bool(job[f"pass{n}"].get("diffraction", True)), strict_objects=(n != 3),
-                                 points=prev)
-                else:
-                    r = {"chain": np.zeros(0, np.int64), "a": np.zeros((0, 2, 2), np.complex64), "tau": np.zeros(0),
-                         "fd": np.zeros(0), "k_t": np.zeros((0, 3)), "k_r": np.zeros((0, 3)),
-                         "alias": np.zeros((0, 2), np.int64)}
-                tic(f"solve_p{n}", tt)
+                pa, r = pools[(st, n)].live(), got_[n][st]
                 if n == 3 and len(r["chain"]):
                     ty, ob = pa["types"][r["chain"]], pa["objects"][r["chain"]]
                     ok = ~((ty == 4) & ~np.isin(ob, list(allowed3))).any(1) & (ty == 4).any(1)
                     r = {k: (v[ok] if k in ("chain", "a", "tau", "fd", "k_t", "k_r", "points") else v) for k, v in r.items()}
                 lk = np.array([link_of[(st, int(u))] for u in pa["ue"][r["chain"]]], np.int64)
-                w.add(n, lk, t, r)
-                if prev and "points" in r:
-                    pv[n] = (lk, r)
+                w.add(n, lk, step, r)
+                if prev:
+                    pv[st][n] = (lk, r)
                 if t % D1 == 0:                        # stored power per link at discovery ticks (gap check)
                     pw_ = (np.abs(r["a"]) ** 2).sum((1, 2))
                     S["link_power"][(st, n, t)] = {int(l): float(pw_[lk == l].sum()) for l in np.unique(lk)}
@@ -495,10 +519,10 @@ def main():
             if prev:
                 arrays = {"format": np.array(PREVIEW_FORMAT), "tick": np.array(t), "station": np.array(st)}
                 share = {}
-                for n, (lk, r) in pv.items():
+                for n, (lk, r) in pv[st].items():
                     k, sh = top_rows(lk, r["a"], cfg["preview_top"])
                     share[f"pass{n}"] = sh
-                    tab = pools[(st, n)].arrays() if (st, n) not in garr_cache else garr_cache[(st, n)]
+                    tab = pools[(st, n)].live()
                     ob = tab["objects"][r["chain"][k]]
                     arrays.update({f"p{n}_link": lk[k].astype(np.int32), f"p{n}_chain": r["chain"][k],
                                    f"p{n}_a": r["a"][k].astype(np.complex64), f"p{n}_tau": r["tau"][k],
@@ -507,13 +531,11 @@ def main():
                                    f"p{n}_objects": np.where(ob >= 0, stable_of_live[np.clip(ob, 0, len(stable_of_live) - 1)], -1).astype(np.int32)})
                 if p2:
                     tt = time.time()
+                    ps = world.pose(t) if agents is not None else None          # (solve_chains left the bodies in place)
                     pa = dpools[st].arrays()
-                    near_ok = np.ones(len(pa["ue"]), bool)
-                    if pa["dyn"].any():                  # chains on agents: only those found at this tick's launch
-                        ip, ft = pa["found_indptr"], pa["found_ticks"]
-                        near = t // D2 * D2
-                        for j in np.nonzero(pa["dyn"])[0]:
-                            near_ok[j] = near in ft[ip[j]:ip[j + 1]]
+                    near_ok = ~pa["dyn"]                 # chains on agents: only those found at this tick's launch
+                    of = np.repeat(np.arange(len(pa["ue"])), np.diff(pa["found_indptr"]))
+                    near_ok[of[pa["found_ticks"] == t // D2 * D2]] = True
                     act = np.isin(pa["ue"], list(row_of)) & near_ok & (pa["last_ms"] >= t - KEEP) & (pa["first_ms"] <= t + KEEP)
                     sel = np.nonzero(act)[0]
                     set_diffuse_devices(b, pos, vel)
@@ -529,7 +551,7 @@ def main():
                         # diffuse; per station port: V, or the mean of the two ports of a dual-polarised station), between
                         # min and max paths; count what other shares would need
                         tot1, two = {}, diff_ports.num_slants == 2
-                        for n_, (lk1, r1) in pv.items():
+                        for n_, (lk1, r1) in pv[st].items():
                             w1 = (np.abs(r1["a"]) ** 2).sum((1, 2)) / 2 if two else (np.abs(r1["a"][:, :, 0]) ** 2).sum(1)
                             for l_ in np.unique(lk1):
                                 tot1[int(l_)] = tot1.get(int(l_), 0.0) + float(w1[lk1 == l_].sum())
@@ -557,22 +579,20 @@ def main():
                                        "p2_points": r["points"][k], "p2_types": pa["types"][r["chain"][k]],
                                        "p2_objects": np.where(ob >= 0, stable_of_live[np.clip(ob, 0, len(stable_of_live) - 1)], -1).astype(np.int32)})
                 arrays["kept_power_share"] = np.array(json.dumps(share))
-                p = out / "preview" / st / f"{t:07d}.npz"
-                p.parent.mkdir(parents=True, exist_ok=True)
-                np.savez_compressed(p, **arrays)
+                hand_over(save_preview, out / "preview" / st / f"{t:07d}.npz", arrays)
 
     # ------------------------------------------------------------------ main loop
     assert (t1_ms - t0_ms) % D1 == 0, "the window is a whole number of discovery steps"
 
     def solve_through(D):
-        while S["next_solve"] <= D:
-            t = S["next_solve"]
+        while S["next_solve"] * US <= D * 1000:
+            step = S["next_solve"]; t = clock.ms_of(step, US)
             if t != t0_ms and (t - t0_ms) % BLK == 0 and writers:          # (none right after a resume)
-                tt = time.time(); flush(t - BLK); tic("flush_total", tt)   # the block that just ended (checkpoint)
-            tt = time.time(); solve(t); tic("solve_total", tt)
-            S["next_solve"] = t + 1
+                flush(int(t) - BLK)                                         # the block that just ended (checkpoint)
+            tt = time.time(); solve(step); tic("solve_total", tt)
+            S["next_solve"] = step + 1
             if t % 100 == 0:
-                print(f"tick {t}: pools " + ", ".join(f"{k[0]}{k[1]} {len(v)}" for k, v in pools.items()) +
+                print(f"{t} ms: pools " + ", ".join(f"{k[0]}{k[1]} {len(v)}" for k, v in pools.items()) +
                       (", diffuse " + ", ".join(f"{k} {len(v)}" for k, v in dpools.items()) if dpools else "") +
                       f"; {time.time() - t_start:.0f}s", flush=True)
 
@@ -583,6 +603,10 @@ def main():
         solve_through(D - LA)
     solve_through(t1_ms)
     flush(block_start(t1_ms))
+    tt = time.time()
+    for f in waiting:
+        f.result()
+    pen.shutdown(); tic("wait_for_disk", tt)
     monitor.close()
     shutil.rmtree(out / "state", ignore_errors=True)        # resume state is not part of the result
     mon.stop = True
@@ -590,7 +614,7 @@ def main():
     (out / "run.json").write_text(json.dumps(strict({**run, "complete": True, "blocks": S["blocks"],
                                                      "seconds": sec, "seconds_total_last_session": time.time() - t_start,
                                                      "seconds_total": S["elapsed_before"] + time.time() - t_start,
-                                                     "sessions": S["sessions"],
+                                                     "sessions": S["sessions"], "launches": S.get("launches"),
                                                      "gpu_peak_mib": max(mon.peak_mib or 0, S.get("gpu_peak_mib", 0)),
                                                      "created": time.strftime("%Y-%m-%d %H:%M:%S %Z")}), indent=1))
     print(f"done in {time.time() - t_start:.1f}s, GPU peak {mon.peak_mib} MiB", flush=True)

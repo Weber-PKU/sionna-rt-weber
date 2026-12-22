@@ -52,7 +52,7 @@ def _hermite(p, v, i, u):
 
 
 class World:
-    """All agents and UEs in ID order. The input time in ms is a scalar or an array."""
+    """All agents and UEs in ID order. The input time in ms, whole or not, is a scalar or an array."""
     kind = "generated"
 
     def __init__(self, data, policy="random", parts=None):
@@ -74,9 +74,10 @@ class World:
 
     def pose(self, t_ms):
         t = np.asarray(t_ms)
-        if t.dtype.kind not in "iu" or np.any((t < 0) | (t > self.duration_ms)):
-            raise ValueError("expected integer milliseconds within the world")
-        tick, remainder = np.divmod(t.astype(np.int64), STEP_MS)
+        if t.dtype.kind not in "iuf" or not np.all((t >= 0) & (t <= self.duration_ms)):
+            raise ValueError(f"expected milliseconds within the world, 0 to {self.duration_ms}")
+        tick, remainder = np.divmod(t, STEP_MS)
+        tick = tick.astype(np.int64)
         i = np.minimum(tick, len(self.time_ms)-2)
         u = ((t-i*STEP_MS)/STEP_MS)[..., None]
         z = self.traj

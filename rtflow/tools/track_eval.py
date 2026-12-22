@@ -146,12 +146,12 @@ def main():
                          strict_objects=(n != 3))
             if n == 3 and len(r["chain"]):
                 D = pa["types"].shape[1]
-                kk = np.stack([np.frombuffer(x, np.int64) for x in r["out_key"]])
+                kk = r["out_key"]
                 ty, ob = kk[:, 1:1 + D], kk[:, 1 + D:1 + 2 * D]
                 ok = ~((ty == 4) & ~np.isin(ob, list(allowed3))).any(1) & (ty == 4).any(1)
                 for k2 in ("chain", "a", "tau", "fd", "k_t", "k_r"):
                     r[k2] = r[k2][ok]
-                r["out_key"] = [v for v, o in zip(r["out_key"], ok) if o]
+                r["out_key"] = kk[ok]
                 r["alias"] = r["alias"][np.isin(r["alias"][:, 1], r["chain"])]
             te = time.time() - te
             k = len(r["chain"])

@@ -18,7 +18,7 @@ python -s $RTFLOW/tools/audit_env.py                  # versions of sionna-rt, m
 
 The tools are scripts. They put `rtflow/` on their import path and read site files relative to the site folder, which they find by its `.rtsite` marker (or `RT_SITE_ROOT`); see [`rtlib/paths.py`](rtlib/paths.py). Their own data travels with them: the material library in `radio_materials/` and the docs in `docs/`. A site holds only what is unique to a place: the scene, layouts, worlds, job files, runs and results.
 
-To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.7.0 or newer goes with this version of rtflow, and the viewer checks that the two fit). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
+To look at runs, use the [RT viewer](https://github.com/Weber-PKU/rt_viewer) (v1.8.0 or newer goes with this version of rtflow, and the viewer checks that the two fit). It opens a site folder through its `.rtviewer` manifest, or a packed project from `pack_project.py`. A site's `.rtsite` tells the tools where to *make* runs; a `.rtviewer` tells the viewer where to *read* them.
 
 Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Python 3.12, sionna-rt 2.2.1+weber.3, mitsuba 3.9.1, drjit 1.5.0), plus numpy, pyyaml and torch. A GPU is needed for tracing, re-solving and the physics checks. Storage formats, synthesis and the CPU tests run anywhere.
 
@@ -31,7 +31,7 @@ Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Pytho
 | [`tools/`](tools/) | command-line tools (below) |
 | [`scripts/`](scripts/) | `pipeline.sh` (unattended: check the job, run, check the run, pack, check the project; tracked and static), `sync_server.sh` (tools and site to a server), `fetch_project.sh` (project back, checksums verified) |
 | [`radio_materials/`](radio_materials/) | the material library (`library_v<k>.yaml`, sources per entry), glazing fits, role tables |
-| [`tests/`](tests/) | CPU tests (`test_jobspec`, `test_export`, `test_trackrun`, `test_world_interp`, `test_world_replay`, `test_world_t0`) and GPU tests (`test_evaluate_chains` in Sionna's own scenes, `test_stage0` in our site) |
+| [`tests/`](tests/) | CPU tests (`test_jobspec`, `test_export`, `test_trackrun`, `test_steps`, `test_synth`, `test_world_interp`, `test_world_replay`, `test_world_t0`) and GPU tests (`test_evaluate_chains` in Sionna's own scenes, `test_stage0` in our site) |
 | [`docs/`](docs/) | flow, runbooks, parameters, formats, lessons ([index](docs/README.md)) |
 
 ### rtlib
@@ -46,16 +46,18 @@ Requirements: the environment of [docs/PARAMETERS.md](docs/PARAMETERS.md) (Pytho
 | `transmission` | the third pass through thin sheets |
 | `synth`, `metrics` | channel synthesis for any array, frequency grid and time; propagation and panel metrics |
 | `world`, `agents`, `mobility`, `interp` | worlds, agent meshes posed per snapshot, time evolution, path-level interpolation |
-| `jobspec` | the job file: production settings, every field, and what is wrong with a job |
+| `jobspec`, `estimate` | the job file: production settings, every field, what is wrong with a job and what is risky; hours and disk it will take |
 | `exportspec`, `exportlock` | what an export of a tracked run may ask for, checked in one place; one writer per export folder |
-| `track`, `diffuse_track`, `trackrun`, `trackstore` | path tracking: chains, pools, `evaluate_chains`, diffuse scatterer sets, the tracked-run format |
+| `track`, `diffuse_track`, `trackrun`, `trackstore`, `clock` | path tracking: chains, pools, `evaluate_chains`, diffuse scatterer sets, the tracked-run format and its time step |
+| `blockage` | moving bodies that shade a path instead of cutting it (3GPP TR 38.901, blockage model B) |
+| `curves` | curves over time of every link, stored with a run |
 | `umi_ref` | the 3GPP TR 38.901 UMi reference used to check realism |
 
 ### tools
 
 | Group | Tools |
 |---|---|
-| Jobs | `job` (write a job with the production settings, or check one) |
+| Jobs | `job` (write a job with the production settings, check one, say what it takes; the RT viewer's New simulation page runs it) |
 | Prepare a site | `write_roles`, `make_probes`, `make_links`, `make_world`, `make_trajectories`, `make_fixture_shelter`, `plot_layout` |
 | Still scenes | `stage3_run`, `check_run`, `pack_run`, `compare_runs`, `stage3_aggregate` |
 | Moving scenes | `track_run`, `track_check`, `track_export`, `track_common`, `compare_track_runs`, `world_run`, `world_jobs` |
@@ -67,11 +69,11 @@ Every tool's docstring gives its usage. The study tools reproduce the analyses b
 
 ## Formats
 
-Run folders keep the format ids under which they were written (`campus_rt.rt_run/1` to `/4`), so earlier runs stay readable:
+Run folders keep the format ids under which they were written (`campus_rt.rt_run/1` to `/5`), so earlier runs stay readable:
 - [`RUN_FORMAT.md`](docs/RUN_FORMAT.md): still scene, passes 1–2;
 - [`RUN_FORMAT_2.md`](docs/RUN_FORMAT_2.md): still scene with a third pass;
 - [`RUN_FORMAT_3.md`](docs/RUN_FORMAT_3.md): world snapshots;
-- [`RUN_FORMAT_4.md`](docs/RUN_FORMAT_4.md): tracked world.
+- [`RUN_FORMAT_4.md`](docs/RUN_FORMAT_4.md): tracked world (`/5`: at any time step).
 
 A change in the meaning or layout of a run file needs a new format id.
 

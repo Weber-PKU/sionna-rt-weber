@@ -53,7 +53,7 @@ def compare(raw_l, rx_l, slot_l, ev, wv, sel=None):
     if wv[0] is not None and sel is not None:
         wv = (wv[0][sel], wv[1][sel])
     a_l = raw_l.a[rx_l, :, :, slot_l]; pw = (np.abs(a_l) ** 2).sum((1, 2))
-    pos = {k: j for j, k in enumerate(ev["out_key"])}
+    pos = {k.tobytes(): j for j, k in enumerate(ev["out_key"])}
     kl = solved_keys(rx_l, raw_l.types[rx_l, slot_l], raw_l.objects[rx_l, slot_l], raw_l.prims[rx_l, slot_l], *wv)
     hit = np.array([k in pos for k in kl], bool)
     j = np.array([pos[k] for k, h in zip(kl, hit) if h], np.int64)

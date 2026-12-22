@@ -1,4 +1,9 @@
-# Tracked world run format (`campus_rt.rt_run/4`)
+# Tracked world run format (`campus_rt.rt_run/4` and `/5`)
+
+A tracked run holds one world window with every path solved at a fixed step. **`/5` is `/4` with two additions**: the step may be a fraction of a millisecond, and moving bodies may shade paths instead of cutting them. The runner writes `/5` since 2026-12-22; readers read both.
+
+- Times are milliseconds of the world. `time.solve_ms` is the step (1 in every `/4` run); it divides `discovery_ms`. The stored solutions are counted: step k is the time k · `solve_ms` (`rtlib.clock`), so in a run solved every 1 ms step and millisecond are the same number. File names, discoveries and previews stay whole milliseconds.
+- `blockage` in `run.json`: `cut` (the only behaviour of `/4`) or `knife_edge` (`rtlib/blockage.py`). With `knife_edge` the stored coefficients of paths that touch no body include the shading, and every second discovery is launched without the bodies.
 
 A run of format `campus_rt.rt_run/4` holds one world window with every path tracked at 1 ms ([PATH_TRACKING.md](history/PATH_TRACKING.md), LESSONS 56–63). Formats /1 to /3 keep their meaning. Written by `tools/track_run.py` (sionna-rt 2.2.1+weber.3), read by `rtlib.trackrun.TrackRun`.
 
@@ -12,17 +17,17 @@ What a run stores, and why:
 
 | File | Content |
 |---|---|
-| `run.json` | Format id, name, note, site, scene, library version, carrier; `world` (kind, UE orientation policy, spec); `time` (`tick_s` 0.001, `start_ms`, `stop_ms`, `solve_ms` 1, `discovery_ms`, `diffuse_discovery_ms`, `lookahead_ms`, `keep_ms`, `block_ms`, `preview_ms`); pass settings and `pass_status` (`tracked`, `scatterers`, `not_requested`, `not_applicable`); guard; `preview_top`; `miss_alarm`; system; stations; UEs; links; `sionna_rt`, host, `code_version` (commit of the tools, rtflow), `site_version` (commit of the site folder; runs from 2026-12-20 22:00 PST on); at the end `complete`, `blocks` (SHA-256, bytes, rows and chains per link), time per stage, GPU peak |
+| `run.json` | Format id, name, note, site, scene, library version, carrier; `world` (kind, UE orientation policy, spec); `time` (`start_ms`, `stop_ms`, `solve_ms`, `discovery_ms`, `diffuse_discovery_ms`, `lookahead_ms`, `keep_ms`, `block_ms`, `preview_ms`); `blockage`; pass settings and `pass_status` (`tracked`, `scatterers`, `not_requested`, `not_applicable`); guard; `preview_top`; `miss_alarm`; system; stations; UEs; links; `sionna_rt`, host, `code_version` (commit of the tools, rtflow), `site_version` (commit of the site folder; runs from 2026-12-20 22:00 PST on); at the end `complete`, `blocks` (SHA-256, bytes, rows and chains per link), time per stage, GPU peak |
 | `world.json`, `world/agents.json`, `world/traj.npz` | The world as in /3 (generated worlds copy their data) |
 | `stations.json`, `objects.json`, `scene/` | As in /3; object ids are stable (rank of the object name), agent objects listed with their agent and part |
 | `links.json` | One link per station and UE: id, station, UE, `tau_ref_s` (distance at the UE's first tick in the window over c; the delay reference of the store and of synthesis) |
 | `chains/<bs>_pass<n>.npz` | Chain table of a station and pass (below). Row k is chain k of that station and pass |
-| `paths/<bs>/<start>.npz` | Per-ms solutions of one station over one block (`block_ms`, file named by its first tick, seven digits) |
+| `paths/<bs>/<start>.npz` | All solutions of one station over one block (`block_ms`, file named by its first tick, seven digits) |
 | `preview/<bs>/<tick>.npz` | Every `preview_ms`: the `preview_top` strongest paths per link of every pass, with interaction points |
 | `monitor.jsonl` | One line per discovery, station and pass (below) |
 | `state/` | Resume state (`checkpoint.pkl`, `pools.npz` with stable object ids), written at every block end and deleted when the run completes; not part of the result |
 | `progress.json` | While running: ticks done, seconds over all sessions, estimate of the rest; deleted when the run completes |
-| `check/` | Written by `tools/track_check.py` after the run: `check.json`, `SUMMARY.md`, `series.npz` (TRACK_PIPELINE.md) |
+| `check/` | Written by `tools/track_check.py` after the run: `check.json`, `SUMMARY.md`, and `series.npz`, curves over time of every link (power by class, delay and angular spreads, K factor, Doppler, power switched, channel gain of the run's antennas; `rtlib/curves.py`) |
 
 ## Chain tables (`chains/<bs>_pass<n>.npz`, `format` = `campus_rt.rt_run/4:chains/1`)
 
@@ -41,9 +46,9 @@ Discovery runs `lookahead_ms` (200 ms) ahead of solving, so a chain found at D i
 
 The diffuse pass is solved (preview, export) at tick t over: chains on static objects with `first_ms` ≤ t + `keep_ms` and a found tick in [t − `keep_ms`, D_t]; chains touching an agent (`dyn`) only if found by the diffuse launch at ⌊t / `diffuse_discovery_ms`⌋ · `diffuse_discovery_ms`.
 
-## Per-ms blocks (`paths/<bs>/<start>.npz`, `format` = `campus_rt.rt_run/4:paths_block/1`)
+## Blocks of solutions (`paths/<bs>/<start>.npz`, `format` = `campus_rt.rt_run/<4 or 5>:paths_block/1`)
 
-Arrays `start_ms`, `stop_ms`, `station`, and per pass n and link l the arrays `p<n>_l<l>_<field>` of `rtlib.trackstore` (`encode` then `delta_encode`, every tick a knot): `chain` and `iv` (the chains and their on-intervals in this block), and per knot, sorted by chain then tick and delta-coded along each chain, `kn_chain`, `kn_tick`, `kn_lm` (16-bit log-magnitude, 0 = exact zero), `kn_ph` (16-bit phase, signed steps), `kn_tau` (steps of 1e-14 s from `tau_ref_s`), `kn_fd` (0.01 Hz), `kn_kt`, `kn_kr` (octahedral directions, 2 × int16). Integers are narrowed to the smallest type that holds them. `TrackRun.paths_at(link, tick)` returns the paths of a link at a tick with their chain-table rows.
+Arrays `start_ms`, `stop_ms`, `station`, and per pass n and link l the arrays `p<n>_l<l>_<field>` of `rtlib.trackstore` (`encode` then `delta_encode`, every solution a knot): `chain` and `iv` (the chains and their on-intervals in this block), and per knot, sorted by chain then tick and delta-coded along each chain, `kn_chain`, `kn_tick` (the step), `kn_lm` (16-bit log-magnitude, 0 = exact zero), `kn_ph` (16-bit phase, signed steps), `kn_tau` (steps of 1e-14 s from `tau_ref_s`), `kn_fd` (0.01 Hz), `kn_kt`, `kn_kr` (octahedral directions, 2 × int16). Integers are narrowed to the smallest type that holds them. `TrackRun.paths_at(link, t_ms)` returns the paths of a link at a time with their chain-table rows, and refuses a time between two solutions.
 
 Coefficients are the ports of the traced arrays: first and third pass V/H at both ends, traced upright (orientation 0) at the station and at the UE; diffuse pass at the station's real orientation with the ports of its real polarization (`traced_ports.pass2`: V in runs before 2026-12-21, ±45° by default since), V/H upright at the UE. `stations.json` states this as `traced_orientation` per pass (runs from 2026-12-20 on; earlier runs follow the same rule without the field). The panel, UE pattern and orientation are applied on export (`rtlib.synth`), as in /3.
 

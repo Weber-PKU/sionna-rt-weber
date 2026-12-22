@@ -5,7 +5,8 @@ the panel and the tool never disagree. No Sionna and no GPU here.
 
 A request (JSON; every field optional, a missing or null field means the default in brackets):
     links       "all" or link ids ["all"]
-    t0_ms, t1_ms, step_ms   window, both ends included [the run's window, 1]
+    t0_ms, t1_ms, step_ms   window in whole ms, both ends included; the step is a multiple of the run's solving interval
+                            [the run's window; 1 or the solving interval if that is longer]
     channels    write the panel channel H [true]
     paths       write the path tables [false]
     freq        "rbg" | "prb": H at RBG or PRB centres ["rbg"]
@@ -31,10 +32,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import clock
 from .devices import C0, ArraySpec
 
 FORMAT = "rtflow.export/2"
-INTERFACE = 2                 # what a caller may rely on (request fields, checks, exportlock); the RT viewer asks for a minimum
+INTERFACE = 3                 # what a caller may rely on (request fields, checks, exportlock); the RT viewer asks for a minimum
 CLASSES = ("los", "specular", "diffraction", "diffuse")
 DIFFUSE = ("none", "preview", "full")
 PATTERNS = ("iso", "dipole", "hw_dipole", "tr38901")
@@ -90,7 +92,7 @@ def facts(freqs, num_prb: int, scs_hz: float, rbg_size: int, bs: ArraySpec, ue: 
 class Plan:
     links: list                    # link records, by station then id
     ticks: list
-    step_ms: int
+    step_ms: float
     channels: bool
     paths: bool
     freq: str
@@ -245,7 +247,13 @@ def plan(info: dict, links: list, stations: list, objects: dict, spec: dict) -> 
     lo, hi = int(tm["start_ms"]), int(tm["stop_ms"])
     get = lambda k, d: d if spec.get(k) is None else spec[k]
     t0, t1 = _int(get("t0_ms", lo), "t0_ms"), _int(get("t1_ms", hi), "t1_ms")
-    step = _int(get("step_ms", 1), "step_ms", 1)
+    us = clock.solve_us(tm)
+    step = get("step_ms", max(1, clock.ms_of(1, us)))
+    if isinstance(step, bool) or not isinstance(step, (int, float)) or step <= 0 or abs(step * 1000 / us - round(step * 1000 / us)) > 1e-6:
+        raise ExportError(f"step_ms must be a multiple of the {us / 1000:g} ms between two solutions of this run, got {step!r}")
+    n_us = int(round(step * 1000))
+    if t0 * 1000 % us:
+        raise ExportError(f"no solution is stored at {t0} ms: the run is solved every {us / 1000:g} ms")
     if t0 < lo or t1 > hi or t1 < t0:
         raise ExportError(f"the time range {t0}-{t1} ms must lie inside the run, {lo}-{hi} ms")
     by_id = {l["id"]: l for l in links}
@@ -292,7 +300,7 @@ def plan(info: dict, links: list, stations: list, objects: dict, spec: dict) -> 
             if np.max(np.abs(turn)) > 1e-6:
                 raise ExportError("the stored diffuse preview holds for the station's own orientation only; choose "
                                   "diffuse: full or none")
-    p = Plan(links=sel, ticks=list(range(t0, t1 + 1, step)), step_ms=step, channels=channels, paths=paths, freq=freq,
+    p = Plan(links=sel, ticks=[clock.ms_of(k, 1) for k in range(t0 * 1000, t1 * 1000 + 1, n_us)], step_ms=clock.ms_of(n_us, 1), channels=channels, paths=paths, freq=freq,
              freqs=prb_centres(nprb, scs) if freq == "prb" else rbg_centres(nprb, scs, rbg), num_prb=nprb, scs_hz=scs,
              rbg_size=rbg, diffuse=diffuse, filters=_filters(spec.get("filters"), set(material_names(objects).values())),
              bs_array=bs, bs_orientation=bs_ort, ue_element=ue,
@@ -320,7 +328,9 @@ def _episodes(p: Plan, episode_ms: int, split: str):
     if len(set(n.values())) != 1:
         raise ExportError("a training dataset needs the same number of users at every station; now "
                           + ", ".join(f"{s}: {k}" for s, k in n.items()))
-    T = episode_ms // p.step_ms
+    if episode_ms * 1000 % round(p.step_ms * 1000):
+        raise ExportError(f"an episode of {episode_ms} ms is not a whole number of steps of {p.step_ms:g} ms")
+    T = int(round(episode_ms / p.step_ms))
     E = len(p.ticks) // T if T else 0
     if E < 1:
         raise ExportError(f"the time range holds no whole episode of {episode_ms} ms")

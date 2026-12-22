@@ -102,66 +102,123 @@ def synthesize(raw: RawPaths, bs_array: ArraySpec, bs_orientation, ue_element: A
                   default: the traced Doppler
     Output port order: receive slant major, then base-station port as in Sionna (slant, element).
     """
-    import torch
-
     fc = float(raw.meta["frequency_hz"])
-    lam = wavelength(fc)
-    n, R, T, P = raw.a.shape
-    valid = raw.valid
-    traced_tx = ArraySpec.from_dict(raw.meta["tx"]["ports"])
-    traced_tx_ort = raw.meta["tx"]["orientation"]
-    traced_rx = ArraySpec.from_dict(raw.meta["rx_ports"])
+    n = raw.a.shape[0]
     if ue_orientations is None:
         ue_orientations = np.asarray(raw.meta.get("rx_orientations", np.zeros((n, 3))), float)
-    ue_orientations = np.asarray(ue_orientations, float).reshape(n, 3)
-
-    # Per-path port weights (only valid paths are evaluated)
-    idx = np.nonzero(valid)
-    kt = raw.k_t[idx]
-    kr = raw.k_r[idx]
-    Wt = port_weights(traced_tx, traced_tx_ort, bs_array.element(), bs_orientation, kt, "out")   # [V, S_tx, T]
-    Wr = port_weights(traced_rx, np.zeros(3), ue_element, ue_orientations[idx[0]], kr, "in")      # [V, S_rx, R]
-    a = raw.a[idx[0], :, :, idx[1]]                                                                # [V, R, T]
-    a_real = np.einsum("vqr,vst,vrt->vqs", np.conj(Wr), Wt, a)                                     # [V, S_rx, S_tx]
-
-    # Array phases of the base station (Sionna's synthetic-array convention)
-    pos = element_positions(bs_array, bs_orientation, fc)                                          # [M_e, 3]
-    phase = 2 * np.pi / lam * (kt.astype(np.float64) @ pos.T)                                      # [V, M_e]
-
+    idx = np.nonzero(raw.valid)
     # Doppler: the traced shifts hold the receiver's term and the terms of every moving object a path touches.
     # New UE velocities replace only the receiver's term, v . k_r / lambda (k_r points towards the incoming wave).
     fd = raw.doppler[idx].astype(np.float64)
     if velocities is not None:
         v_new = np.asarray(velocities, float).reshape(n, 3)
         v_old = np.asarray(raw.meta.get("rx_velocities", np.zeros((n, 3))), float).reshape(n, 3)
-        fd = fd + np.einsum("vi,vi->v", (v_new - v_old)[idx[0]], kr.astype(np.float64)) / lam
-    tref = np.zeros(n) if tau_ref is None else np.asarray(tau_ref, float).reshape(n)
-    dtau = raw.tau[idx].astype(np.float64) - tref[idx[0]]
+        fd = fd + np.einsum("vi,vi->v", (v_new - v_old)[idx[0]], raw.k_r[idx].astype(np.float64)) / wavelength(fc)
+    return synthesize_rows(idx[0], raw.a[idx[0], :, :, idx[1]], raw.tau[idx], fd, raw.k_t[idx], raw.k_r[idx], n, frequency_hz=fc,
+                           traced_tx=ArraySpec.from_dict(raw.meta["tx"]["ports"]), traced_tx_orientation=raw.meta["tx"]["orientation"],
+                           traced_rx=ArraySpec.from_dict(raw.meta["rx_ports"]), bs_array=bs_array, bs_orientation=bs_orientation,
+                           ue_element=ue_element, ue_orientations=ue_orientations, freqs_bb=freqs_bb, times=times, tau_ref=tau_ref,
+                           device=device)
 
-    # Per-path quantities scattered back to the padded [n, P] layout (invalid paths keep a zero coefficient)
-    Q, S = a_real.shape[1], a_real.shape[2]
-    Me = pos.shape[0]
-    times = np.asarray(times, float)
-    freqs_bb = np.asarray(freqs_bb, float)
-    G = np.zeros((n, P, Q, S, Me), np.complex128)
-    G[idx] = (a_real * np.exp(-2j * np.pi * fc * dtau)[:, None, None])[:, :, :, None] * np.exp(1j * phase)[:, None, None, :]
-    G = G.reshape(n, P, Q * S * Me)                     # port order: receive slant, transmit slant, element
-    DT = np.zeros((n, P)); DT[idx] = dtau
-    FD = np.zeros((n, P)); FD[idx] = fd
 
+def synthesize_rows(link, a, tau, fd, k_t, k_r, n: int, *, frequency_hz: float, traced_tx: ArraySpec, traced_tx_orientation,
+                    traced_rx: ArraySpec, bs_array: ArraySpec, bs_orientation, ue_element: ArraySpec, ue_orientations,
+                    freqs_bb, times=(0.0,), tau_ref=None, device: str = "cuda") -> "torch.Tensor":
+    """synthesize() for paths given one per row: link [V] (0 to n - 1, in ascending order), a [V, R, T], tau, fd [V],
+    k_t, k_r [V, 3]. Everything after the first copy runs on `device`."""
+    import torch
     dev = torch.device(device if (device == "cpu" or torch.cuda.is_available()) else "cpu")
-    out = torch.empty(n, len(times), len(freqs_bb), Q * S * Me, dtype=torch.complex64, device=dev)
-    T_, F_, K_ = len(times), len(freqs_bb), Q * S * Me
-    per_rx = P * T_ * F_ + T_ * F_ * K_ + P * K_         # elements held per receiver
-    nb = max(1, int(5e7 // max(per_rx, 1)))            # receivers per chunk (bounded memory)
-    t_ = torch.as_tensor(times, device=dev)
-    f_ = torch.as_tensor(freqs_bb, device=dev)
-    for lo in range(0, n, nb):
-        hi = min(n, lo + nb)
-        b = hi - lo
-        g = torch.as_tensor(G[lo:hi], device=dev)                                                  # [b, P, K]
-        tm = torch.exp(2j * np.pi * torch.as_tensor(FD[lo:hi], device=dev)[..., None] * t_)       # [b, P, T]
-        fr = torch.exp(-2j * np.pi * torch.as_tensor(DT[lo:hi], device=dev)[..., None] * f_)      # [b, P, F]
-        tf = (tm[..., :, None] * fr[..., None, :]).reshape(b, P, T_ * F_)                        # [b, P, T*F]
-        out[lo:hi] = torch.bmm(tf.transpose(1, 2), g).reshape(b, T_, F_, K_).to(torch.complex64)
+    f8 = lambda x: torch.as_tensor(np.ascontiguousarray(x), device=dev).to(torch.float64)
+    lam = wavelength(frequency_hz)
+    link = np.asarray(link, np.int64)
+    if len(link) and (np.diff(link) < 0).any():
+        raise ValueError("rows must be sorted by link")
+    times, freqs_bb = np.asarray(times, float), np.asarray(freqs_bb, float)
+    pos = f8(element_positions(bs_array, bs_orientation, frequency_hz))                            # [M_e, 3]
+    K = ue_element.num_slants * bs_array.num_slants * len(pos)
+    out = torch.zeros(n, len(times), len(freqs_bb), K, dtype=torch.complex64, device=dev)
+    if not len(link):
+        return out
+    li = torch.as_tensor(link, device=dev)
+    kt, kr = f8(k_t), f8(k_r)
+    ort = f8(np.asarray(ue_orientations, float).reshape(n, 3))
+    Wt = _weights(torch, traced_tx, f8(np.asarray(traced_tx_orientation, float)), bs_array.element(),
+                  f8(np.asarray(bs_orientation, float)), kt, "out")                                # [V, S_tx, T]
+    Wr = _weights(torch, traced_rx, f8(np.zeros(3)), ue_element.element(), ort[li], kr, "in")          # [V, S_rx, R]
+    c16 = torch.complex128
+    ar = torch.einsum("vqr,vst,vrt->vqs", Wr.conj().to(c16), Wt.to(c16),
+                      torch.as_tensor(np.ascontiguousarray(a), device=dev).to(c16))                 # [V, S_rx, S_tx]
+    tref = f8(np.zeros(n) if tau_ref is None else np.asarray(tau_ref, float).reshape(n))
+    dt = f8(tau) - tref[li]
+    turn = lambda cycles: torch.polar(torch.ones_like(cycles), 2 * np.pi * cycles)
+    ar = ar * turn(-frequency_hz * dt)[:, None, None]
+    # Array phases of the base station (Sionna's synthetic-array convention); port order: receive slant, transmit slant, element
+    G = (ar[..., None] * turn(kt @ pos.T / lam)[:, None, None, :]).reshape(len(link), K)
+    tf = (turn(f8(fd)[:, None] * f8(times))[..., :, None] * turn(-dt[:, None] * f8(freqs_bb))[..., None, :]).flatten(1)      # [V, T*F]
+    ends = np.searchsorted(link, np.arange(n + 1))
+    for i in np.nonzero(np.diff(ends))[0]:
+        s = slice(int(ends[i]), int(ends[i + 1]))
+        out[i] = (tf[s].T @ G[s]).reshape(len(times), len(freqs_bb), K).to(torch.complex64)
     return out
+
+
+SLANTS = {"V": (0.0,), "H": (np.pi / 2,), "VH": (0.0, np.pi / 2), "cross": (-np.pi / 4, np.pi / 4)}      # as Sionna registers them
+
+
+def _amplitude(torch, pattern: str, theta, phi):
+    """Field amplitude of Sionna's vertically polarized patterns (sionna.rt.antenna_pattern)."""
+    if pattern == "iso":
+        return torch.ones_like(theta)
+    if pattern == "dipole":
+        return (np.sqrt(1.5) * torch.sin(theta)).abs()
+    if pattern == "hw_dipole":
+        st = torch.sin(theta)
+        return (np.sqrt(1.643) * torch.cos(np.pi / 2 * torch.cos(theta)) * torch.where(st.abs() < 1e-5, torch.ones_like(st), 1 / st)).abs()
+    if pattern == "tr38901":                                                   # TR 38.901 Table 7.3-1
+        w = np.radians(65.0)
+        av = -torch.clamp(12 * ((theta - np.pi / 2) / w) ** 2, max=30.0)
+        ah = -torch.clamp(12 * (phi / w) ** 2, max=30.0)
+        return 10 ** ((-torch.clamp(-(av + ah), max=30.0) + 8.0) / 20)
+    return None
+
+
+def _rotation(torch, o):
+    """TR 38.901 (7.1-4) for orientations [..., 3] (yaw, pitch, roll)."""
+    (sa, ca), (sb, cb), (sc, cc) = ((torch.sin(o[..., i]), torch.cos(o[..., i])) for i in range(3))
+    return torch.stack([torch.stack([ca * cb, ca * sb * sc - sa * cc, ca * sb * cc + sa * sc], -1),
+                        torch.stack([sa * cb, sa * sb * sc + ca * cc, sa * sb * cc - ca * sc], -1),
+                        torch.stack([-sb, cb * sc, cb * cc], -1)], -2)
+
+
+def _fields(torch, spec: ArraySpec, orientation, k):
+    """Field vectors [V, 3, S] in the world frame of every slant of an antenna element seen along k [V, 3]."""
+    R = _rotation(torch, orientation)
+    if R.ndim == 2:
+        R = R.expand(len(k), 3, 3)
+    q = torch.einsum("vji,vj->vi", R, k)                                         # k in the antenna's frame
+    rho = torch.hypot(q[:, 0], q[:, 1])
+    theta = torch.atan2(rho, q[:, 2])
+    phi = torch.where(rho < 1e-7, torch.zeros_like(rho), torch.atan2(q[:, 1], q[:, 0]))
+    amp = _amplitude(torch, spec.pattern, theta, phi)
+    if amp is None:
+        return None
+    ct, st, cp, sp = torch.cos(theta), torch.sin(theta), torch.cos(phi), torch.sin(phi)
+    th, ph = torch.stack([ct * cp, ct * sp, -st], -1), torch.stack([-sp, cp, torch.zeros_like(sp)], -1)
+    e = torch.stack([(np.cos(z) * th + np.sin(z) * ph) * amp[:, None] for z in SLANTS[spec.polarization]], -1)
+    return R @ e
+
+
+def _weights(torch, traced: ArraySpec, traced_orientation, real: ArraySpec, real_orientation, k, direction: str, tol: float = 1e-4):
+    """port_weights() on the device: the weights are the same in every basis, so the fields are compared as vectors in
+    space. A pattern this module does not know goes through Sionna."""
+    E = _fields(torch, traced, traced_orientation, k)                             # [V, 3, T]
+    e = _fields(torch, real, real_orientation, k)                                 # [V, 3, S]
+    if E is None or e is None:
+        cpu = lambda x: x.cpu().numpy()
+        return torch.as_tensor(port_weights(traced, cpu(traced_orientation), real, cpu(real_orientation), cpu(k), direction), device=k.device)
+    W = torch.linalg.solve(E.transpose(1, 2) @ E, E.transpose(1, 2) @ e)           # [V, T, S]
+    res = torch.linalg.norm(E @ W - e, dim=1) / torch.linalg.norm(e, dim=1).clamp(min=1e-30)
+    if bool((res > tol).any()):
+        raise ValueError(f"{int((res > tol).sum())} of {res.numel()} real Jones vectors are not spanned by the traced "
+                         f"ports {traced.polarization} (max rel. residual {float(res.max()):.2e})")
+    return W.transpose(1, 2)

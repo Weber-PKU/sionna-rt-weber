@@ -45,6 +45,12 @@ def build(tick, chain, a, tau, fd, k_t, k_r, knot_ms: int = 20, keep=None, adapt
     order = np.lexsort((tick, chain))
     tick, chain = tick[order], chain[order]
     a, tau, fd, k_t, k_r = a[order], tau[order], fd[order], k_t[order], k_r[order]
+    if knot_ms == 1 and keep is None and adaptive_tol is None:          # every solution is kept: nothing to choose
+        tick, chain = np.asarray(tick, np.int64), np.asarray(chain, np.int64)
+        on = np.r_[True, (np.diff(chain) != 0) | (np.diff(tick) > 1)][:len(chain)]
+        i = np.nonzero(on)[0]; j = np.r_[i[1:], len(chain)] - 1
+        return {"chain": np.unique(chain), "iv": np.stack([chain[i], tick[i], tick[j]], 1).reshape(-1, 3).astype(np.int64),
+                "kn_chain": chain, "kn_tick": tick, "kn_a": a, "kn_tau": tau, "kn_fd": fd, "kn_kt": k_t, "kn_kr": k_r}
     chains, first = np.unique(chain, return_index=True)
     last = np.r_[first[1:], len(chain)]
     st = {"chain": [], "iv": [], "kn_chain": [], "kn_tick": [], "kn_a": [], "kn_tau": [], "kn_fd": [], "kn_kt": [],

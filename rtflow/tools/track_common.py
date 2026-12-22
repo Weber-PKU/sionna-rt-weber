@@ -1,4 +1,4 @@
-"""What tools that read a finished tracked run (campus_rt.rt_run/4) share: the solved-set rules of RUN_FORMAT_4.md and
+"""What tools that read a finished tracked run share: the solved-set rules of RUN_FORMAT_4.md and
 a solving setup (scene, agents, world, solver) rebuilt from the run folder. Used by track_check.py and track_export.py.
 """
 from __future__ import annotations
@@ -67,11 +67,11 @@ def _found_in(tab: dict, lo, hi, which: str = "keep") -> np.ndarray:
     key = f"_cursor_{which}"
     if key not in tab:
         tab[key] = _Cursor(tab)
-    return tab[key].found_in(int(lo), int(hi))
+    return tab[key].found_in(math.ceil(lo), math.floor(hi))
 
 
-def solved_set_rule(tab: dict, t: int, w: dict):
-    """Chains solved at tick t: a found tick in [t - keep_ms, D_t], D_t the first discovery >= t + lookahead_ms (or the
+def solved_set_rule(tab: dict, t, w: dict):
+    """Chains solved at the time t (ms): a found tick in [t - keep_ms, D_t], D_t the first discovery >= t + lookahead_ms (or the
     last of the window). Returns the mask over the chain table and D_t. (Vectorised 2026-12-20; same mask as the
     per-chain loop it replaces, checked on the pilot run.)"""
     t0, t1, D1, LA, KEEP = w["start_ms"], w["stop_ms"], w["discovery_ms"], w["lookahead_ms"], w["keep_ms"]
@@ -81,11 +81,11 @@ def solved_set_rule(tab: dict, t: int, w: dict):
     return _found_in(tab, t - KEEP, Dt), Dt
 
 
-def diffuse_active(tab: dict, t: int, w: dict) -> np.ndarray:
-    """Diffuse chains solved at tick t (as track_run's preview): static ones by the solved-set rule and first found no
+def diffuse_active(tab: dict, t, w: dict) -> np.ndarray:
+    """Diffuse chains solved at the time t (as track_run's preview): static ones by the solved-set rule and first found no
     later than t + keep_ms; chains touching an agent only if the diffuse launch at floor(t / spacing) found them."""
     act, _ = solved_set_rule(tab, t, w)
-    near = t // w["diffuse_discovery_ms"] * w["diffuse_discovery_ms"]
+    near = int(t // w["diffuse_discovery_ms"]) * w["diffuse_discovery_ms"]
     dyn_ok = _found_in(tab, near, near, which="near")
     return act & np.where(tab["dyn"], dyn_ok, tab["first_ms"] <= t + w["keep_ms"])
 
@@ -132,24 +132,34 @@ class Solving:
         self.dyn_ids = ({int(o.object_id): int(ag) for o, ag in zip(self.agents.objs, self.agents.agent)}
                         if self.agents is not None else {})
         self.ids = LiveIds(self.scene, R.objects)
+        from rtlib.blockage import shading_of
+        self.shade = shading_of(self.agents, self.dyn_ids, info["frequency_hz"]) if info.get("blockage") == "knife_edge" else None
         SBCandidateGenerator.MIN_SPEC_COUNT_SIZE = 100_000_000
         self.solver = rt.PathSolver()
         self.ue_set = set(info.get("ue_ids") or [])
 
-    def pose(self, t: int):
+    def pose(self, t, bare: bool = False):
+        """Place the bodies as they stand at t ms (bare: take them out of the scene)."""
         if self.agents is None:
             return None
         ps = self.world.pose(t)
-        self.agents.set_poses(ps.position, ps.yaw, ps.velocity, ps.present)
+        self.agents.set_poses(ps.position, ps.yaw, ps.velocity, np.zeros_like(ps.present) if bare else ps.present)
         return ps
 
-    def ue_rows(self, t: int):
+    def ue_rows(self, t):
         uid, pos, vel, ort = self.world.ue_state(t)
         o = [i for i in np.argsort(uid) if not self.ue_set or int(uid[i]) in self.ue_set]
         return [int(uid[i]) for i in o], pos[o], vel[o], ort[o]
 
     def live_tab(self, tab: dict) -> dict:
         return {**tab, "objects": self.ids.live(tab["objects"]), "ue": tab["ue"].astype(np.int64)}
+
+    def solve(self, stations: list, tabs: list, sels: list, t, n: int, uid, pos, vel, points: bool = False) -> list[dict]:
+        """The chains `sels` of pass n (live_tab tables) at t ms, solved as the run did (rtlib.track.solve_stations)."""
+        from rtlib.track import solve_stations
+        return solve_stations(self.solver, self.scene, stations, tabs, sels, uid, pos, vel, pose=lambda bare: self.pose(t, bare),
+                              shade=self.shade, points=points, strict_objects=(n != 3),
+                              diffraction=bool(self.info[f"pass{n}"].get("diffraction", True)))
 
     def solve_diffuse(self, station: dict, tab: dict, sel: np.ndarray, t: int, ps, uid, pos, vel, tx_ports=None,
                       orientation=None) -> dict:

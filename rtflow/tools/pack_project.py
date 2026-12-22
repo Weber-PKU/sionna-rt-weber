@@ -26,9 +26,9 @@ from rtlib.paths import code_version, site_id  # noqa: E402
 
 HOME = "https://github.com/Weber-PKU/sionna-rt-weber/blob/weber/main"
 LAYOUT = 1                                            # version of docs/PROJECT.md
-KINDS = {"campus_rt.rt_run/1": "static", "campus_rt.rt_run/2": "static", "campus_rt.rt_run/4": "tracked"}
+KINDS = {"campus_rt.rt_run/1": "static", "campus_rt.rt_run/2": "static", "campus_rt.rt_run/4": "tracked", "campus_rt.rt_run/5": "tracked"}
 FORMAT_DOCS = {"campus_rt.rt_run/1": ["RUN_FORMAT.md"], "campus_rt.rt_run/2": ["RUN_FORMAT_2.md", "RUN_FORMAT.md"],
-               "campus_rt.rt_run/4": ["RUN_FORMAT_4.md"]}
+               "campus_rt.rt_run/4": ["RUN_FORMAT_4.md"], "campus_rt.rt_run/5": ["RUN_FORMAT_4.md"]}
 TOOLS = {"static": ["stage3_run.py", "check_run.py", "job.py", "pack_project.py"],
          "tracked": ["track_run.py", "track_check.py", "track_common.py", "track_export.py", "job.py", "pack_project.py"]}
 DOCS = {"static": ["PROJECT.md", "EXPORT_FORMAT.md", "STATIC_PIPELINE.md"], "tracked": ["PROJECT.md", "EXPORT_FORMAT.md", "TRACK_PIPELINE.md"]}
@@ -132,7 +132,7 @@ def main():
 
 def readme(name, kind, note, info, prov, n_links) -> str:
     T = info.get("time") or {}
-    what = (f"{(T['stop_ms'] - T['start_ms']) / 1000:g} s of a moving world, every path stored each millisecond"
+    what = (f"{(T['stop_ms'] - T['start_ms']) / 1000:g} s of a moving world, every path stored every {T.get('solve_ms', 1):g} ms"
             if kind == "tracked" else "users at fixed positions, one snapshot")
     export = (f"- **Export:** the Export view: tick links{', choose a time range' if kind == 'tracked' else ''}; results go to `exports/` "
               "(docs/EXPORT_FORMAT.md).\n")

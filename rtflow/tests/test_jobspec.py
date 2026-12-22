@@ -48,3 +48,10 @@ def test_a_bad_job_stops_the_runner(tmp_path):
     f.write_text('{"name": "x", "world": {}}')
     with pytest.raises(SystemExit, match="cannot run"):
         js.load(f)
+
+
+@pytest.mark.parametrize("change, says", [({"blockage": "soft"}, "cut or knife_edge"), ({"launch_max": 0}, "from 1 to 16"),
+                                          ({"launch_max": 3, "vary_seed": False}, "needs vary_seed"), ({"launch_max": 3}, None), ({"blockage": "knife_edge"}, None)])
+def test_new_choices_of_a_tracked_run(change, says):
+    bad = js.problems({**TRACKED, **change})
+    assert bad == [] if says is None else any(says in b for b in bad), bad
