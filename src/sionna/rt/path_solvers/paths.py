@@ -319,14 +319,26 @@ class Paths:
             self._build_paths_components()
         return self._primitives
 
-    # weber.3: input chain of every buffer row, set by PathSolver.evaluate_chains
+    # Input chain of every buffer row, set by PathSolver.evaluate_chains
     chain_index = None
+
+    # Number of paths that go on specularly after their last diffuse reflection,
+    # and how many of them were so hard to find that their weight is too small.
+    # Set by the path solver with `specular_suffixes`.
+    suffixes = None
+
+    # Number of candidates that the launch found for every source, set by the
+    # path solver. If one exceeds `max_num_paths_per_src`, then the others did
+    # not fit into the buffer and paths may be missing.
+    num_candidates = None
 
     def buffer_rows(self) -> dict:
         r"""
         Where every path of the internal buffer sits in the path tensors (weber.3)
 
-        Returns numpy arrays, one entry per buffer row: ``rx``, ``tx`` (device
+        Returns numpy arrays, one entry per buffer row: ``src`` and ``tgt``, the
+        source and target as :meth:`PathSolver.evaluate_chains` counts them (every
+        antenna is one unless the arrays are synthetic); ``rx``, ``tx`` (device
         indices) and ``path`` (index along the last dimension of the path
         tensors such as :attr:`a` and :attr:`tau`, for synthetic arrays).
         If the solver used diffraction, also the diffracting wedge of every row
@@ -341,9 +353,21 @@ class Paths:
         import numpy as np
         pb = self._paths_buffer
         if pb is None or pb.buffer_size == 0:
-            return {"rx": np.zeros(0, np.int64), "tx": np.zeros(0, np.int64),
-                    "path": np.zeros(0, np.int64)}
-        out = {"rx": np.array(self._rx_ind, np.int64), "tx": np.array(self._tx_ind, np.int64),
+            names = ["src", "tgt", "rx", "tx", "path"]
+            if self.chain_index is not None:
+                names.append("chain")
+            depth = 0 if pb is None else pb.depth_dim_size
+            out = {name: np.zeros(0, np.int64) for name in names}
+            out["probs"] = np.zeros((0, depth), np.float32)
+            if pb is not None and pb.diffracting_wedges is not None:
+                out.update(wedge_prim0=np.zeros(0, np.int64),
+                           wedge_primn=np.zeros(0, np.int64),
+                           wedge_v0=np.zeros((0, 3), np.float32),
+                           wedge_v1=np.zeros((0, 3), np.float32))
+            return out
+        out = {"src": np.array(pb.source_indices, np.int64),
+               "tgt": np.array(pb.target_indices, np.int64),
+               "rx": np.array(self._rx_ind, np.int64), "tx": np.array(self._tx_ind, np.int64),
                "path": np.array(self._path_ind, np.int64)}
         out["probs"] = np.array(pb.probs.array).reshape(pb.buffer_size, pb.depth_dim_size)
         w = pb.diffracting_wedges

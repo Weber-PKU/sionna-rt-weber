@@ -10,6 +10,9 @@ Documentation <api/rt>`.
 
 The best way to get started is by going through some of the :doc:`Tutorials <tutorials>`.
 
+This build also simulates whole scenes, still or moving, from a job file to checked
+channels. See :doc:`Simulation <simulation/index>`.
+
 Advanced users may want to have a look at the :doc:`Developer Guides <developer/developer>` to get a deeper
 understanding of the inner workings of Sionna RT and how it can be modified or
 extended according to one's needs.
@@ -25,6 +28,7 @@ A technical report describing the algorithms implemented in Sionna RT is availab
    :maxdepth: 4
 
    tutorials
+   simulation/index
    em_primer
    api/rt.rst
    developer/developer.rst

@@ -1,67 +1,66 @@
 # sionna-rt-weber
 
-A build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 for ray tracing moving scenes at 1 ms, together with **rtflow**, the complete set of tools we built around it. The tools take a 3D model of a place and produce checked channels. They are open; the scenes we simulate are not. Runs open in the companion **[RT viewer](https://github.com/Weber-PKU/rt_viewer)**.
+Radio channels from a 3D model of a place: for users who stand still, and for people, cyclists and cars that move. This is a build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 with a complete simulation engine, `sionna.rt.sim`. You describe what you want in a job file, run it on one GPU or several, and get every propagation path. Antennas, frequencies and time steps are chosen afterwards, without tracing again.
 
-## Key features
+**[Read the manual](doc/source/simulation/index.md)**, or begin with a [first result in five minutes](doc/source/simulation/start.md).
 
-1. **Path tracking at every millisecond.** Upstream Sionna can only launch rays again at each instant. Paths then come and go with the sampling, and launching every 1 ms is far too slow. Here, ray launches every 10 ms only *discover* interaction chains. The new `PathSolver.evaluate_chains` re-solves every known chain on the scene as it is at each millisecond.
-   - It reproduces the launch: unreproduced power median 1e-7, delay error ≤ 2.7 ps.
-   - Solving a station's whole pool takes 0.05–0.14 s; a launch for four stations takes about 19 s.
-   - In an 8 s campus pilot, 90 of 256,000 one-millisecond steps changed by more than 3 dB. → [How path tracking works](weber/TRACKING.md)
-2. **Correct edge diffraction.** It includes three upstream fixes that are not yet merged (PRs [#97](https://github.com/NVlabs/sionna-rt/pull/97), [#90](https://github.com/NVlabs/sionna-rt/pull/90), [#103](https://github.com/NVlabs/sionna-rt/pull/103)).
-   - On a metal corner the field matches a float64 reference to −42 dB NMSE, against −19.5 dB for upstream 2.2.1.
-   - Behind wedges wider than 90°, such as the edges of a tree trunk, it finds every diffracted path in our tests (e.g. 120 of 120 receivers at 120°); upstream finds none.
-   - A 12-sided trunk is within 0.13 dB of the exact cylinder. → [What the build changes](weber/PATCHES.md)
-3. **Trace once, synthesise any antenna.** Runs trace single-element V/H ports and store every path. Any panel, polarisation, orientation, frequency grid and time instant is applied offline, without tracing again. The viewer and the exports give the same channel. → [Simulation flow](rtflow/docs/SIMULATION_FLOW.md)
-4. **Reproducible diffuse scattering.** Diffuse scattering is random in Sionna. Here each launch's scatterer set is stored and re-solved exactly at export time. On the machine that made a run, the re-solve is exact. → [Run format](rtflow/docs/RUN_FORMAT_4.md)
-5. **An unattended pipeline that checks itself.**
-   - A job is checked before it starts, and a run resumes by itself after a crash.
-   - Acceptance checks re-solve sampled ticks from scratch; the pilot matched its store to −68 dB.
-   - Every block carries a checksum.
-   - Each run becomes a self-contained viewer project recording the engine, tool and site versions. → [Moving scenes](rtflow/docs/TRACK_PIPELINE.md), [still scenes](rtflow/docs/STATIC_PIPELINE.md)
+![A path is followed by solving, not by searching](doc/source/simulation/figures/launch_and_solve.png)
 
-Also included:
-- **No silently lost paths:** `GuardedTracer` sizes Sionna's buffers so no path is dropped, and removes the duplicates Sionna returns.
-- **Moving worlds:** pedestrians, cyclists and cars on collision-free trajectories, with sourced body and vehicle materials.
-- **Sourced parameters:** every recommended parameter cites a 3GPP or ITU source or our own lessons.
+*Left: one reflection at three moments. Its point slides along the wall, and is computed rather than searched. Right: rays are launched every 10 ms to find new paths; every known path is solved every 1 ms.*
 
-## Guides
+## What it does
 
-| If you want to | Read |
-|---|---|
-| simulate a place of your own | [The simulation flow](rtflow/docs/SIMULATION_FLOW.md), from a 3D model to channels |
-| run one simulation | step by step for [still scenes](rtflow/docs/STATIC_PIPELINE.md) and for [moving scenes](rtflow/docs/TRACK_PIPELINE.md) |
-| know our settings and their reasons | [Parameters](rtflow/docs/PARAMETERS.md) and [Lessons learned](rtflow/docs/LESSONS.md) |
-| use path tracking in your own code | [How path tracking works](weber/TRACKING.md), with a runnable demo |
-| look at a run or export channels | [RT viewer](https://github.com/Weber-PKU/rt_viewer) |
-| know what differs from upstream, and how it was validated | [What the build changes](weber/PATCHES.md) |
-| find anything else | [All rtflow documents](rtflow/docs/README.md) |
+- **It follows paths through time.** Launching rays at every millisecond would be too slow, and paths would flicker as rays happen to hit or miss. Here rays only discover paths; from then on each one is computed exactly at every step. → [How it works](doc/source/simulation/how_it_works.md)
+- **It diffracts correctly.** At a metal corner the field agrees with theory within -42 dB, against -19.5 dB in upstream 2.2.1. Behind the edges of a tree trunk upstream finds no path at all. → [What this build changes](weber/PATCHES.md)
+- **It lets you choose antennas later.** Paths are traced between ideal antennas, and any panel, polarisation, orientation and frequency grid is put on afterwards. → [Export](doc/source/simulation/export.md)
+- **It checks itself.** A job is checked before it starts, a run goes on by itself after a crash, and samples of a finished run are solved again and compared with what was stored. A command called the doctor says at any time, in one word, whether all is well. → [On a server](doc/source/simulation/server.md)
+- **It reaches users where they are:** in the street, on a floor of a building, in a car. Walls, windows, tree crowns, glass shelters and moving bodies stand in the way, with a source for every material value. → [Propagation](doc/source/simulation/propagation.md)
 
-## Builds
+The release comes with [a full example](doc/source/simulation/moving.md#a-full-example-the-campus): a campus with trees, and with people, bicycles and cars on the move. The manual also shows how to set up [a place of your own](doc/source/simulation/site.md).
 
-| Tag | What it is |
-|---|---|
-| [`v2.2.1-weber.3`](https://github.com/Weber-PKU/sionna-rt-weber/releases/tag/v2.2.1-weber.3) | weber.2 + path tracking (latest; wheel and bundle in the release) |
-| `v2.2.1-weber.2` | 2.2.1 + PRs #97, #90, #103 |
-| `v2.2.1-weber.1` | 2.2.1 + PRs #97, #90 |
+## Install
 
-Only the latest build has a release. Older builds can be built from their tags: `pip wheel --no-deps .` in a checkout of the tag.
-
-Install into its own environment. It needs Python 3.12, mitsuba 3.9.1, drjit 1.5.0 and an NVIDIA driver of 570 or newer; driver 535–559 works with the patched drjit core in the release bundle.
+You need Python 3.12 and an NVIDIA GPU with driver 570 or later ([older drivers](weber/drjit/README.md)).
 
 ```bash
-pip install --no-deps sionna_rt-2.2.1+weber.3-py3-none-any.whl
+git clone https://github.com/Weber-PKU/sionna-rt-weber
+cd sionna-rt-weber
+pip install . torch pyyaml
+python -m sionna.rt.sim --help
 ```
+
+Then four users in a street that comes with Sionna:
+
+```python
+from sionna.rt.sim import Job, Simulation
+
+job = Job.new_still("first", scene={"file": "simple_street_canyon"},
+                    users=[[-10, 0, 1.5], [10, 3, 1.5], [22, -30, 1.5], [-25, 40, 1.5]],
+                    stations=[{"name": "A", "position": [-33, 11, 32],
+                               "azimuth_deg": 0, "downtilt_deg": 20}])
+run = Simulation(job).run("first")
+H = run.channel(link=0)              # [frequency, user port, station port]
+```
+
+Use an environment of its own, because this package takes the place of `sionna-rt`. Everything of upstream still works; see [its README](README_upstream.md).
+
+Runs can be looked at in the [RT viewer](https://github.com/Weber-PKU/rt_viewer).
 
 ## Where things are
 
-| Path or branch | Content |
+| Folder | Content |
 |---|---|
-| `weber/main` (this page) | the engine (weber.3 source in `src/`), the tools in [`rtflow/`](rtflow/), and the records in [`weber/`](weber/): patch notes, the tracking guide and demo, checksums. Maintained here from now on |
-| `weber/2.2.1` | the records before 2026-12-20 (kept as they were) |
-| `weber/2.2.1-track` | the code of weber.3 as tagged |
-| `weber/2.2.1-pr103` | the code of weber.2 |
-| `pr90`, `pr97`, `pr103` | the upstream pull requests as merged here |
-| `main` | upstream `main`, for comparison |
+| [`src/sionna/rt/sim/`](src/sionna/rt/sim/) | the simulation engine; everything else in `src/` is Sionna RT with [our changes](weber/PATCHES.md) |
+| [`doc/source/simulation/`](doc/source/simulation/index.md) | the manual |
+| [`test/sim/`](test/sim/) | its tests; those in `physics/` compare with exact solutions |
+| [`scripts/`](doc/source/simulation/server.md) | shell scripts that run jobs on a server |
+| [`skills/`](skills/sionna-rt-simulate/SKILL.md) | for AI agents: how to simulate, and how to install Sionna RT |
+| [`weber/`](weber/PATCHES.md) | what differs from upstream, with a demo of path tracking |
 
-Upstream's README: [README_upstream.md](README_upstream.md). License: Apache-2.0, as upstream.
+| Branch or tag | Content |
+|---|---|
+| `weber/main` | this page |
+| `v2.2.1-weber.<n>` | the builds; `pip wheel --no-deps .` makes a wheel from any of them |
+| `main` | upstream, for comparison |
+
+License: Apache-2.0, as upstream.

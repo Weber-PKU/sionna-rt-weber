@@ -221,3 +221,39 @@ def test_scene_object_velocity_width_check():
     assert dr.width(wide) == 2
     with pytest.raises(ValueError, match="Only a single velocity vector"):
         obj.velocity = wide
+
+
+def test_merged_shapes_have_the_same_name_at_every_load():
+    """Objects keep their name, and so their place in stored results, when a
+    scene is loaded again. Shapes that are merged have no name of their own"""
+    first, again = (sionna.rt.load_scene(sionna.rt.scene.munich)
+                    for _ in range(2))
+    assert sorted(first.objects) == sorted(again.objects)
+    assert not any(name.startswith("no-name") for name in first.objects)
+    for name, obj in first.objects.items():
+        other = again.objects[name]
+        assert obj.radio_material.name == other.radio_material.name
+        assert obj.mi_mesh.face_count() == other.mi_mesh.face_count()
+
+
+def test_a_made_up_name_does_not_take_one_of_the_file(tmp_path):
+    """Walls of the same material are merged and have no name then. A wall that
+    is not merged, and its material, have the names that they would get"""
+    walls = {"a": "brick", "b": "brick", "c": "metal", "d": "metal",
+             "merged-metal": "merged-brick"}
+    xml = ['<scene version="2.1.0">']
+    xml += [f'<bsdf type="itu-radio-material" id="mat-{name}"><string'
+            f' name="type" value="{kind}"/></bsdf>' for name, kind in
+            (("brick", "brick"), ("metal", "metal"), ("merged-brick", "brick"))]
+    for i, (name, material) in enumerate(walls.items()):
+        file = tmp_path/f"{i}.obj"
+        file.write_text(f"v {i} 0 0\nv {i} 1 0\nv {i} 1 1\nv {i} 0 1\n"
+                        "f 1 2 3\nf 1 3 4\n")
+        xml += [f'<shape type="obj" id="mesh-{name}"><string name="filename"'
+                f' value="{file}"/><ref id="mat-{material}" name="bsdf"/>'
+                '</shape>']
+    scene = sionna.rt.load_scene_from_string(
+        "".join([*xml, "</scene>"]), merge_shapes_exclude_regex="merged-metal")
+    faces = {name: obj.mi_mesh.face_count()
+             for name, obj in scene.objects.items()}
+    assert faces == {"merged-metal": 2, "merged-metal+": 4, "merged-brick+": 4}

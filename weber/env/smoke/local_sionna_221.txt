@@ -1,4 +1,0 @@
-variant cuda_ad_mono_polarized
-valid_paths 104
-sionna-rt 2.2.1 mitsuba 3.9.1 drjit 1.5.0
-py 3.12.16 time 0.2s

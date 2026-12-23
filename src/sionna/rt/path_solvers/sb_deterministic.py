@@ -30,7 +30,15 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
     Variant of the :class:`~sionna.rt.SBCandidateGenerator` class,
     implementing a deterministic version of the candidate generator algorithm,
     at the expense of a larger memory footprint.
+
+    Specular chains are told apart by the slot of a table that their hash points
+    to, and not by the hash itself: a minimum over all threads is deterministic,
+    a comparison of keys is not. Of two chains that share a slot, one is lost.
     """
+
+    # Slots of the table for every path that the buffer can hold. A share of
+    # about two over this number of the chains is lost when the buffer is full.
+    COUNTERS_PER_PATH = 16
 
     def _los(self,
              mi_scene: mi.Scene,
@@ -88,13 +96,18 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
         rays = spawn_ray_to(origins, targets)
         valid &= ~mi_scene.ray_test(rays, active=valid)
 
+        # Store no more paths of every source than its share of the buffer
+        num_path_per_src = dr.block_prefix_sum(
+            dr.select(valid, mi.UInt32(1), mi.UInt32(0)),
+            block_size=num_tgt, exclusive=True)
+        store = valid & (num_path_per_src < paths.buffer_size // num_src)
+
         # Assign output offsets in source-major, target-minor lane order.
-        output_indicator = dr.select(valid, mi.UInt32(1), mi.UInt32(0))
+        output_indicator = dr.select(store, mi.UInt32(1), mi.UInt32(0))
         output_offset = dr.prefix_reduce(dr.ReduceOp.Add, output_indicator,
                                          exclusive=False)
         num_new_paths = output_offset[-1]
         output_offset = paths.paths_counter + (output_offset - 1)
-        store = valid & (output_offset < paths.buffer_size)
 
         # Store the paths
         paths.add_paths(mi.UInt(0), output_offset, samples_data, valid,
@@ -105,9 +118,9 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
                 dr.opaque(mi.UInt32, num_new_paths),
             )
         )
-        # Increment the sources counters
+        # Increment the sources counters, also for paths without a place
         dr.scatter_inc(paths_counter_per_source, samples_data.src_indices,
-                       store)
+                       valid)
 
 
     def _shoot_and_bounce(
@@ -208,6 +221,10 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
             exclusive=True,
         )
 
+        # Count all of them, also those that the budget leaves out
+        found_per_src = dr.block_sum(output_indicator_src_major,
+                                     block_size=src_block_size)
+
         # Enforce the per-source path budget
         prev_paths_per_src = dr.gather(
             mi.UInt, paths_counter_per_source, src_i
@@ -238,16 +255,9 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
             mi.UInt32(UINT32_MAX),
         )
 
-        valid_output_src_major = dr.gather(
-            mi.UInt32, mi.UInt32(1) & is_valid_output, src_major_to_output_i
-        )
-        new_paths_per_src = dr.block_sum(
-            valid_output_src_major,
-            block_size=src_block_size,
-        )
         dr.scatter_add(
             paths_counter_per_source,
-            new_paths_per_src,
+            found_per_src,
             dr.arange(mi.UInt32, num_sources),
         )
 
@@ -371,8 +381,9 @@ class SBDeterministicCandidateGenerator(SBCandidateGenerator):
             # The size of the following array needs therefore to be large enough
             # to ensure that the number of collisions stays low and that candidates
             # are not discarded due to collisions.
-            spec_counter_size = dr.maximum(
-                max_num_paths_per_src, SBCandidateGenerator.MIN_SPEC_COUNT_SIZE
+            spec_counter_size = max(
+                self.COUNTERS_PER_PATH * max_num_paths_per_src,
+                self.MIN_SPEC_COUNT_SIZE
             )
             min_thread_index_per_hash = [
                 dr.full(mi.UInt32, 0xFFFFFFFF, spec_counter_size * num_sources)

@@ -14,12 +14,15 @@ import mitsuba as mi
 import drjit as dr
 import numpy as np
 from sionna import rt
-from sionna.rt import __version__ as version_str
+from sionna.rt import __version__
 from sionna.rt import load_scene, load_scene_from_string, SceneObject, \
                       RadioMaterial, RadioMaterialBase, ITURadioMaterial, \
                       Transmitter, Receiver
 from sionna.rt import scene as scene_module
 from sionna.rt.scene_utils import extend_scene_with_mesh
+
+# Mitsuba reads three numbers only, not the local part of a fork's version
+version_str = __version__.split("+", maxsplit=1)[0]
 
 
 def register_custom_radio_material():

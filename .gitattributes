@@ -1,5 +1,7 @@
 *.sh text eol=lf
-rtflow/** text=auto eol=lf
+src/sionna/rt/sim/** text=auto eol=lf
+test/sim/** text=auto eol=lf
+doc/source/simulation/** text=auto eol=lf
 *.npz binary
 *.ply binary
 *.so binary

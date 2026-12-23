@@ -1,0 +1,140 @@
+"""Runs in a yard of a floor, a wall and a pane of glass: what a run keeps to be solved again, and links without a path."""
+import json
+
+import numpy as np
+import pytest
+from small_scenes import plate, scene_file, walls
+
+from sionna.rt.path_solvers.sb_candidate_generator import SBCandidateGenerator
+from sionna.rt.sim.data.check import check_run
+from sionna.rt.sim.data.jobspec import Job
+from sionna.rt.sim.data.resolve import Resolver
+from sionna.rt.sim.data.run import Run
+from sionna.rt.sim.engine.launch import Launcher
+from sionna.rt.sim.engine.run import FINISHED, run_job
+from sionna.rt.sim.engine.trial import Trials
+
+pytestmark = pytest.mark.slow
+PASS1 = {"max_depth": 2, "samples_per_src": 500_000, "diffraction": False, "seed": 7}
+PASS3 = {**PASS1, "refraction": True, "samples_per_src": 2_000_000, "transmit_entries": ["glass_shelter"]}
+
+
+@pytest.fixture(scope="module")
+def yard(tmp_path_factory) -> dict:
+    """The fields that all jobs here share: a user walks from the open to behind the pane, and its path to the station then crosses a
+    crown."""
+    folder = tmp_path_factory.mktemp("yard")
+    surfaces = {"floor": (plate(folder, "floor", [-30, -30, 0], [60, 0, 0], [0, 60, 0]), "concrete_ground"),
+                "wall": (plate(folder, "wall", [-20, 8, 0], [40, 0, 0], [0, 0, 6]), "concrete_wall"),
+                "pane": (plate(folder, "pane", [4, -5, 0], [0, 4, 0], [0, 0, 3]), "glass_shelter")}
+    (folder / "crowns.json").write_text(json.dumps({"trees": [{"crown": {"center": [0, -1.2, 3], "radii": [2, 1, 1.5]}}]}))
+    return {"scene": {"file": scene_file(folder, surfaces)},
+            "stations": [{"name": "A", "position": [-8, 0, 4], "azimuth_deg": 0.0, "downtilt_deg": 0.0}], "pass1": PASS1,
+            "foliage": {"model": "crowns", "crowns": str(folder / "crowns.json")}}
+
+
+@pytest.fixture(scope="module")
+def moving_job(yard) -> Job:
+    walk = {"ue": 0, "start": [8, 0.6, 1.5], "end": [8, -3.4, 1.5], "speed": 40.0}
+    return Job({**yard, "name": "yard", "world": {"kind": "tracks", "tracks": [walk]}, "window": {"start_ms": 0, "stop_ms": 100},
+                "pass3": PASS3, "material_overrides": {"concrete_wall": {"model": {"law": [40.0, 0, 5.0, 0]}}},
+                "discovery_ms": 10, "lookahead_ms": 20, "preview_ms": 20, "block_ms": 50})
+
+
+def test_a_run_is_solved_again_with_all_that_shaped_it(moving_job, tmp_path):
+    """From its folder alone: with the material that the job changed, with the crown, which weakens every path once and not twice, and in
+    the third pass with what may transmit."""
+    assert run_job(moving_job, tmp_path / "run") == FINISHED
+    run = Run.open(tmp_path / "run")
+    assert run.info["material_overrides"] and run.info["modifiers"][0]["crowns"] == 1
+    again, crossed, lossless = Resolver(run), 0, 10 ** (-1.3 / 20)
+    for t in (0, 40, 100):
+        for number in (1, 3):
+            stored = run.store.paths_at(0, t, passes=(number,))
+            if not len(stored["chain"]):
+                continue
+            solved = again.solve("A", number, stored["chain"], t)
+            order = np.argsort(solved["chain"]), np.argsort(stored["chain"])
+            assert np.array_equal(solved["chain"][order[0]], stored["chain"][order[1]])
+            assert np.allclose(solved["a"][order[0]], stored["a"][order[1]], rtol=2e-3, atol=1e-3 * np.abs(stored["a"]).max())
+            crossed += number == 3
+    assert crossed and check_run(tmp_path / "run")["verdict"] == "pass"
+    free = 0.0856549880 / (4 * np.pi * np.linalg.norm([16, 3.4, 2.5]))                              # amplitude over the straight way at 3.5 GHz
+    through = run.store.paths_at(0, 100, passes=(3,))
+    straight = np.abs(through["a"][np.argmin(through["tau"])]).max()
+    assert straight < 0.8 * free * lossless                                                          # the crown and the pane lie on it
+
+
+def test_a_trial_of_the_third_pass_is_a_whole_run(moving_job, tmp_path):
+    """It says what may transmit, as a check of it asks for, and no pass takes more rays than the trial was given."""
+    answer = Trials(tmp_path).answer({"job": moving_job.fields, "t_ms": 100, "rays": 1_000_000, "links": [["A", 0]]})
+    assert answer["ok"], answer
+    run = Run.open(answer["run"])
+    third = run.raw("A", 3)
+    assert third.valid.any() and third.meta["transmission"]["allowed_object_ids"] and third.meta["trace"]["samples_per_src"] == 1_000_000
+    assert check_run(answer["run"], gpu=False)["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("kind", ["still", "moving"])
+def test_links_may_be_asked_for_in_any_order(yard, tmp_path, kind):
+    """The rows of the paths belong to the links of links.json, whatever the order of the request."""
+    where = [[5.0, 1.0, 1.5], [7.0, 2.0, 1.5], [9.0, 3.0, 1.5]]
+    two = [*yard["stations"], {**yard["stations"][0], "name": "B", "position": [-6, 3, 5]}]
+    users = {"points": where} if kind == "still" else {"window": {"start_ms": 0, "stop_ms": 10}, "world": {
+        "kind": "tracks", "tracks": [{"ue": k, "start": p, "end": [p[0] + 1, *p[1:]], "speed": 1.0} for k, p in enumerate(where)]}}
+    job = Job({**yard, "name": "order", "stations": two, **users})
+    answer = Trials(tmp_path).answer({"job": job.fields, "t_ms": 0, "rays": 100_000, "links": [["B", 2], ["A", 2], ["B", 0], ["A", 0], ["B", 1]]})
+    assert answer["ok"], answer
+    run = Run.open(answer["run"])
+    for station, wanted in (("A", [0, 2]), ("B", [0, 1, 2])):
+        links, raw = [l for l in run.links if l["station"] == station], run.raw(station, 1)
+        assert sorted(l["ue"] for l in links) == wanted and np.allclose(raw.meta["rx_positions"], [l["position"] for l in links])
+        for row, link in enumerate(links):
+            away = np.linalg.norm(np.subtract(link["position"], run.stations[station]["position"])) / 299792458.0
+            assert raw.tau[row][raw.valid[row]].min() == pytest.approx(away, rel=1e-5)                                 # the direct path
+
+
+def test_a_station_that_reaches_nobody(yard, tmp_path):
+    """One user in a hut without windows: the run and the trial say "no path", and do not break."""
+    surfaces = {"floor": (plate(tmp_path, "floor", [-30, -30, 0], [60, 0, 0], [0, 60, 0]), "concrete_ground"),
+                "hut": (walls(tmp_path, "hut", [(4, -1), (6, -1), (6, 1), (4, 1), (4, -1)], 3.0), "concrete_wall"),
+                "roof": (plate(tmp_path, "roof", [3.5, -1.5, 3], [3, 0, 0], [0, 3, 0]), "concrete_wall")}
+    job = Job({**yard, "name": "hut", "scene": {"file": scene_file(tmp_path, surfaces)}, "points": [[5.0, 0.0, 1.5]]})
+    assert run_job(job, tmp_path / "run") == FINISHED
+    h, figures = np.load(tmp_path / "run/H.npy"), json.loads((tmp_path / "run/metrics.json").read_text())
+    assert h.shape[0] == 1 and not h.any() and figures[0]["n_paths"] == 0
+    assert all(figures[0][k] is None for k in ("path_gain_db", "k_factor_db", "ds_ns", "panel_power_db"))                # and no -3000 dB
+    small = Job({**job.fields, "system": {"panel": {"num_rows": 2, "num_cols": 2}}})
+    assert run_job(small, tmp_path / "small panel") == FINISHED
+    assert json.loads((tmp_path / "small panel/metrics.json").read_text())[0]["panel_power_db"] is None
+    answer = Trials(tmp_path / "trials").answer({"job": job.fields, "rays": 100_000, "links": [["A", 0]]})
+    assert answer["ok"] and Run.open(answer["run"]).raw("A", 1).valid.sum() == 0
+
+
+def test_a_launch_to_nobody(yard):
+    from sionna.rt.sim.engine.stage import Stage
+    stage = Stage.of_job(Job({**yard, "name": "empty", "points": [[5.0, 0.0, 1.5]]}))
+    launcher = Launcher(stage.scene, Job({**yard, "name": "x"}).trace(1))
+    nobody = launcher.trace([-8, 0, 4], [0, 0, 0], np.zeros((0, 3)))
+    assert nobody.num_rx == 0 and nobody.meta["batches"] == [] and nobody.valid.shape == (0, 0)
+    one = launcher.trace([-8, 0, 4], [0, 0, 0], [5.0, 0.0, 1.5], rx_velocities=[1.0, 0.0, 0.0])                       # vectors for one user
+    assert one.num_rx == 1 and one.meta["rx_velocities"] == [[1.0, 0.0, 0.0]] and np.abs(one.doppler[one.valid]).max() > 5
+
+
+def test_the_share_of_diffraction_is_one_of_the_job_alone(yard, tmp_path):
+    """It is set for the launches of one run, and the next job in this process has the default again."""
+    before = SBCandidateGenerator.DIFFRACTION_SAMPLING_PROBABILITY
+    job = Job({**yard, "name": "edges", "points": [[5.0, 0.0, 1.5]], "diffraction_sampling_probability": 0.9})
+    assert Trials(tmp_path).answer({"job": job.fields, "rays": 100_000, "links": [["A", 0]]})["ok"]
+    assert SBCandidateGenerator.DIFFRACTION_SAMPLING_PROBABILITY == before == 0.2
+    assert Launcher(None, job.trace(1), diffraction_share=0.9).solver._candidate_generator.DIFFRACTION_SAMPLING_PROBABILITY == 0.9
+
+
+def test_a_run_says_that_it_solves_slowly(moving_job, tmp_path, monkeypatch):
+    """Once, in the summary, where the user looks who wonders why the run takes ten times longer than estimated."""
+    from sionna.rt.path_solvers import chain_evaluator
+    monkeypatch.setattr(chain_evaluator, "constants_of_material", lambda _: None)
+    job = Job({**moving_job.fields, "window": {"start_ms": 0, "stop_ms": 20}, "pass3": None, "progress_s": 0})
+    assert run_job(job, tmp_path / "run") == FINISHED
+    last = (tmp_path / "run/summary.log").read_text().splitlines()[-1]
+    assert last.count("ten times longer") == 1 and "no warnings" not in last

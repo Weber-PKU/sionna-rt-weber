@@ -1,0 +1,565 @@
+{
+  "version": 1,
+  "library_version": 3,
+  "assets": {
+    "adult": {
+      "id": "adult",
+      "class": "pedestrian",
+      "parts": [
+        {
+          "name": "body",
+          "material": "human_tissue",
+          "ply": "body.ply",
+          "triangles": 44,
+          "dimensions_m": [
+            0.218,
+            0.449,
+            1.687
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.8435
+          ],
+          "sha256": "f0cf1cd891a3c02c422402e35787cecdcb3ba5bdb9b2a15e8e6206ef1014e3a3"
+        }
+      ],
+      "triangles": 44,
+      "dimensions_m": [
+        0.218,
+        0.449,
+        1.687
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.8435
+      ]
+    },
+    "rider": {
+      "id": "rider",
+      "class": "cyclist",
+      "parts": [
+        {
+          "name": "rider",
+          "material": "human_tissue",
+          "ply": "rider.ply",
+          "triangles": 76,
+          "dimensions_m": [
+            0.518,
+            0.449,
+            1.4
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.93
+          ],
+          "sha256": "2de29dcacb607b77e8ffa84a997fe0d586678c2d04970fac44fb39ff70ad8877"
+        }
+      ],
+      "triangles": 76,
+      "dimensions_m": [
+        0.518,
+        0.449,
+        1.4
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.93
+      ]
+    },
+    "bicycle": {
+      "id": "bicycle",
+      "class": "cyclist",
+      "parts": [
+        {
+          "name": "rider",
+          "material": "human_tissue",
+          "ply": "rider.ply",
+          "triangles": 76,
+          "dimensions_m": [
+            0.518,
+            0.449,
+            1.4
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.93
+          ],
+          "sha256": "2de29dcacb607b77e8ffa84a997fe0d586678c2d04970fac44fb39ff70ad8877"
+        },
+        {
+          "name": "cycle",
+          "material": "vehicle_metal",
+          "ply": "cycle.ply",
+          "triangles": 340,
+          "dimensions_m": [
+            1.75,
+            0.56,
+            1.012
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.506
+          ],
+          "sha256": "feb9734b7c968e691fc191c1d7eef93645f1007cc673c3774161b04da76a5589"
+        }
+      ],
+      "triangles": 416,
+      "dimensions_m": [
+        1.75,
+        0.56,
+        1.63
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.815
+      ]
+    },
+    "saloon": {
+      "id": "saloon",
+      "class": "car",
+      "parts": [
+        {
+          "name": "saloon_shell",
+          "material": "vehicle_metal",
+          "ply": "saloon_shell.ply",
+          "triangles": 192,
+          "dimensions_m": [
+            4.63,
+            1.78,
+            1.435
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.7175
+          ],
+          "sha256": "505bb291ccb1c0043738413c9c5c72cdcd547e38164f625feaadac13bc4aba1f"
+        },
+        {
+          "name": "saloon_windscreen",
+          "material": "vehicle_coated_glass",
+          "ply": "saloon_windscreen.ply",
+          "triangles": 2,
+          "dimensions_m": [
+            0.915,
+            1.66,
+            0.456
+          ],
+          "aabb_center_m": [
+            0.9175,
+            0.0,
+            1.132
+          ],
+          "sha256": "70cfc4073bd8e39547d0802a15e4c7dd76a576a700620ce2cf357cb6ea679b05"
+        },
+        {
+          "name": "saloon_windows",
+          "material": "vehicle_film_glass",
+          "ply": "saloon_windows.ply",
+          "triangles": 6,
+          "dimensions_m": [
+            3.265,
+            1.73,
+            0.456
+          ],
+          "aabb_center_m": [
+            -0.2625,
+            0.0,
+            1.132
+          ],
+          "sha256": "72430e621e0a2229e8f47223041101e91a881c5181b59c5156f4bc6cd1bc6dba"
+        },
+        {
+          "name": "saloon_people",
+          "material": "human_tissue",
+          "ply": "saloon_people.ply",
+          "triangles": 88,
+          "dimensions_m": [
+            0.268,
+            1.189,
+            0.8
+          ],
+          "aabb_center_m": [
+            -0.025,
+            0.0,
+            0.92
+          ],
+          "sha256": "42ed8a2763cd23e6b150c566a58080d0f65c34c358786de01891f2dcbb61ab1a"
+        }
+      ],
+      "triangles": 288,
+      "dimensions_m": [
+        4.63,
+        1.78,
+        1.435
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.7175
+      ],
+      "ue_mount_m": [
+        0.33,
+        -0.37,
+        0.82
+      ]
+    },
+    "suv": {
+      "id": "suv",
+      "class": "car",
+      "parts": [
+        {
+          "name": "suv_shell",
+          "material": "vehicle_metal",
+          "ply": "suv_shell.ply",
+          "triangles": 192,
+          "dimensions_m": [
+            4.51,
+            1.84,
+            1.675
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.8375
+          ],
+          "sha256": "eca9d83857bb0b3ca2c0360811170340bc10bbe6355f63f3ea75d077c35bba09"
+        },
+        {
+          "name": "suv_windscreen",
+          "material": "vehicle_coated_glass",
+          "ply": "suv_windscreen.ply",
+          "triangles": 2,
+          "dimensions_m": [
+            0.835,
+            1.72,
+            0.516
+          ],
+          "aabb_center_m": [
+            0.8275,
+            0.0,
+            1.342
+          ],
+          "sha256": "0d7b3e1f9188809d8127803c1d053d0ea10c7b2d94fbed25a04ef8264b5043a6"
+        },
+        {
+          "name": "suv_windows",
+          "material": "vehicle_film_glass",
+          "ply": "suv_windows.ply",
+          "triangles": 6,
+          "dimensions_m": [
+            3.335,
+            1.79,
+            0.516
+          ],
+          "aabb_center_m": [
+            -0.4275,
+            0.0,
+            1.342
+          ],
+          "sha256": "04227691013c5e381f5c8a3ac4ab9a5279aa3e73951c5032807bf35d94114971"
+        },
+        {
+          "name": "suv_people",
+          "material": "human_tissue",
+          "ply": "suv_people.ply",
+          "triangles": 88,
+          "dimensions_m": [
+            0.268,
+            1.189,
+            0.8
+          ],
+          "aabb_center_m": [
+            -0.075,
+            0.0,
+            1.12
+          ],
+          "sha256": "0b8a152dcdcf58621c34d485f5104bf4e5cf0023a75bdcf096afc4a0f161680c"
+        }
+      ],
+      "triangles": 288,
+      "dimensions_m": [
+        4.51,
+        1.84,
+        1.675
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.8375
+      ],
+      "ue_mount_m": [
+        0.28,
+        -0.37,
+        1.02
+      ]
+    },
+    "van": {
+      "id": "van",
+      "class": "car",
+      "parts": [
+        {
+          "name": "van_shell",
+          "material": "vehicle_metal",
+          "ply": "van_shell.ply",
+          "triangles": 192,
+          "dimensions_m": [
+            4.9,
+            1.9,
+            1.97
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.985
+          ],
+          "sha256": "03d102ff6af7b8b2b8f4a11f3100857bf5ac9e786fa8e129a2d073d6c79bbede"
+        },
+        {
+          "name": "van_windscreen",
+          "material": "vehicle_coated_glass",
+          "ply": "van_windscreen.ply",
+          "triangles": 2,
+          "dimensions_m": [
+            0.835,
+            1.78,
+            0.741
+          ],
+          "aabb_center_m": [
+            1.5775,
+            0.0,
+            1.5245
+          ],
+          "sha256": "34602a07a1fd36f79d1e206a43b76829d8b4922af40d55b10a6219bd294d46ab"
+        },
+        {
+          "name": "van_windows",
+          "material": "vehicle_film_glass",
+          "ply": "van_windows.ply",
+          "triangles": 6,
+          "dimensions_m": [
+            4.335,
+            1.85,
+            0.741
+          ],
+          "aabb_center_m": [
+            -0.1775,
+            0.0,
+            1.5245
+          ],
+          "sha256": "8680cfa5bfa6fc27c2c8efb9dee1e8ebff61eb6d4b0cddfaa94a8c1542db9614"
+        },
+        {
+          "name": "van_people",
+          "material": "human_tissue",
+          "ply": "van_people.ply",
+          "triangles": 88,
+          "dimensions_m": [
+            0.268,
+            1.189,
+            0.8
+          ],
+          "aabb_center_m": [
+            0.725,
+            0.0,
+            1.27
+          ],
+          "sha256": "3012eb8fec96ef18fe5483c5bd6cf6a4e418cdc8776f8e873a85a68237543d70"
+        }
+      ],
+      "triangles": 288,
+      "dimensions_m": [
+        4.9,
+        1.9,
+        1.97
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.985
+      ],
+      "ue_mount_m": [
+        1.08,
+        -0.37,
+        1.17
+      ]
+    },
+    "car_glass": {
+      "id": "car_glass",
+      "class": "car",
+      "parts": [
+        {
+          "name": "shell",
+          "material": "vehicle_metal",
+          "ply": "shell.ply",
+          "triangles": 40,
+          "dimensions_m": [
+            4.63,
+            1.78,
+            1.435
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.7175
+          ],
+          "sha256": "b165f3a5af8285007cf7ef2ec8ca4bd88411cb5af47a07f02d133225bc5be147"
+        },
+        {
+          "name": "windows",
+          "material": "vehicle_glass",
+          "ply": "windows.ply",
+          "triangles": 12,
+          "dimensions_m": [
+            3.48,
+            1.69,
+            0.498
+          ],
+          "aabb_center_m": [
+            -0.12,
+            0.0,
+            1.11
+          ],
+          "sha256": "d7e3468a21445e0320f6dc62ee9e0117cefde30e74f4c686da8b17d9bb0d8985"
+        }
+      ],
+      "triangles": 52,
+      "dimensions_m": [
+        4.63,
+        1.78,
+        1.435
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.7175
+      ]
+    },
+    "car_absorber": {
+      "id": "car_absorber",
+      "class": "car",
+      "parts": [
+        {
+          "name": "shell",
+          "material": "vehicle_metal",
+          "ply": "shell.ply",
+          "triangles": 40,
+          "dimensions_m": [
+            4.63,
+            1.78,
+            1.435
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.7175
+          ],
+          "sha256": "b165f3a5af8285007cf7ef2ec8ca4bd88411cb5af47a07f02d133225bc5be147"
+        },
+        {
+          "name": "windows",
+          "material": "vehicle_glass",
+          "ply": "windows.ply",
+          "triangles": 12,
+          "dimensions_m": [
+            3.48,
+            1.69,
+            0.498
+          ],
+          "aabb_center_m": [
+            -0.12,
+            0.0,
+            1.11
+          ],
+          "sha256": "d7e3468a21445e0320f6dc62ee9e0117cefde30e74f4c686da8b17d9bb0d8985"
+        },
+        {
+          "name": "cabin",
+          "material": "vehicle_absorber",
+          "ply": "cabin.ply",
+          "triangles": 12,
+          "dimensions_m": [
+            3.1,
+            1.54,
+            0.398
+          ],
+          "aabb_center_m": [
+            -0.12,
+            0.0,
+            1.11
+          ],
+          "sha256": "a63bdc6a7493a20a66d8b2201055de2beff969c81086a1f1fe254dd77f6ebbcf"
+        }
+      ],
+      "triangles": 64,
+      "dimensions_m": [
+        4.63,
+        1.78,
+        1.435
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.7175
+      ]
+    },
+    "car_metal": {
+      "id": "car_metal",
+      "class": "car",
+      "parts": [
+        {
+          "name": "shell",
+          "material": "vehicle_metal",
+          "ply": "shell.ply",
+          "triangles": 40,
+          "dimensions_m": [
+            4.63,
+            1.78,
+            1.435
+          ],
+          "aabb_center_m": [
+            0.0,
+            0.0,
+            0.7175
+          ],
+          "sha256": "b165f3a5af8285007cf7ef2ec8ca4bd88411cb5af47a07f02d133225bc5be147"
+        },
+        {
+          "name": "windows",
+          "material": "vehicle_metal",
+          "ply": "windows.ply",
+          "triangles": 12,
+          "dimensions_m": [
+            3.48,
+            1.69,
+            0.498
+          ],
+          "aabb_center_m": [
+            -0.12,
+            0.0,
+            1.11
+          ],
+          "sha256": "d7e3468a21445e0320f6dc62ee9e0117cefde30e74f4c686da8b17d9bb0d8985"
+        }
+      ],
+      "triangles": 52,
+      "dimensions_m": [
+        4.63,
+        1.78,
+        1.435
+      ],
+      "aabb_center_m": [
+        0.0,
+        0.0,
+        0.7175
+      ]
+    }
+  }
+}

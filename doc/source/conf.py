@@ -51,6 +51,7 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.intersphinx",
     "nbsphinx",
+    "myst_parser",
     "pydata_sphinx_theme",
     "sphinx_copybutton",
     "sphinx.ext.viewcode",
@@ -60,6 +61,11 @@ extensions = [
     "_ext.itu_materials_table",
 ]
 nbsphinx_execute = 'never'
+
+# The simulation pages are Markdown, so that they can also be read on GitHub
+myst_enable_extensions = ["dollarmath"]
+myst_heading_anchors = 3
+myst_fence_as_directive = []
 
 # Internal helper types referenced from public signatures but not documented
 # on the RT API pages.

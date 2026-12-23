@@ -6,6 +6,7 @@
 
 import mitsuba as mi
 import drjit as dr
+import numpy as np
 from typing import Tuple
 
 from sionna.rt.constants import InteractionType, MIN_SEGMENT_LENGTH,\
@@ -13,6 +14,7 @@ from sionna.rt.constants import InteractionType, MIN_SEGMENT_LENGTH,\
 from sionna.rt.utils import spawn_ray_from_sources, fibonacci_lattice,\
     spawn_ray_to, sample_wedge_diffraction_point, WedgeGeometry, hash_fnv1a,\
     PlaneHasher, EdgeHasher, SourceExclusionBoxes
+from .hash_set import HashSet
 from .paths_buffer import PathsBuffer
 from .sample_data import SampleData
 
@@ -40,25 +42,37 @@ class SBCandidateGenerator:
     are flagged as valid.
 
     This generator ensures that all specular chain candidates are uniquely
-    present in the returned buffer. This uniqueness is ensured through hashing
-    of the paths. Note that this can cause loss of candidates due to hash
-    collisions.
+    present in the returned buffer. This uniqueness is ensured by a set of the
+    64-bit hashes of the paths found so far. All candidates are kept as long as
+    they fit into the buffer. How many there were, stored or not, is told by
+    :attr:`~sionna.rt.PathsBuffer.num_candidates`.
+
+    No candidate is lost because it meets another one in the table of the set.
+    What the hash itself cannot tell apart stays one candidate, though: it is
+    made from rounded numbers, so that two planes whose normals differ by less
+    than 1e-5 and whose distances from the origin by less than 1 mm can be one.
     """
 
     # Probability of selecting a diffraction event from a valid wedge
     DIFFRACTION_SAMPLING_PROBABILITY = 0.2
 
-    # Specular chains are considered identical if they share the same
-    # hash. An array is used to store the number of times that a hash has
-    # been observed. If the counter is > 0, then the specular chain is not
-    # considered as new and not saved as a candidate. This array is indexed by
-    # taking the hash modulo the size of this array. The size of this array
-    # needs therefore to be large enough to ensure that the number of collisions
-    # stays low and that candidates are not discarded due to collisions. The
-    # following constant gives the minimum size of this array per source.
+    # Specular chains are considered identical if they share the same hash. The
+    # hashes observed so far are kept in a set. It has this number of slots for
+    # every path that the buffer can hold, so that it is never full before the
+    # buffer is, and still counts right when three times as many candidates are
+    # found: the caller then knows which size would do.
+    SLOTS_PER_PATH = 4
+
+    # Minimum number of slots of the set per source
     MIN_SPEC_COUNT_SIZE = int(1e6)
 
     def __init__(self):
+
+        # Tell paths with a specular suffix apart by their diffuse reflection
+        self._specular_suffixes = False
+
+        # Shift of the lattice of ray directions on the unit square
+        self._lattice_shift = mi.Point2f(0.)
 
         # Sampler for generating random numbers
         self._sampler = mi.load_dict({'type': 'independent'})
@@ -81,7 +95,9 @@ class SBCandidateGenerator:
                  diffraction: bool,
                  edge_diffraction: bool,
                  seed: int = 1,
-                 src_boxes: SourceExclusionBoxes | None = None
+                 src_boxes: SourceExclusionBoxes | None = None,
+                 specular_suffixes: bool = False,
+                 shift_directions: bool = False
                  ) -> PathsBuffer:
         # pylint: disable=line-too-long
         r"""
@@ -103,6 +119,12 @@ class SBCandidateGenerator:
         :param src_boxes: Boxes which do not occlude the rays spawned from their
             source, one per source. If :py:class:`None` (default), then the rays
             are tested for occlusion from the positions of their source.
+        :param specular_suffixes: If set to `True`, then paths that go on
+            specularly after a diffuse reflection are told apart by the point
+            of that reflection. Otherwise, only one is kept for every sequence
+            of interactions.
+        :param shift_directions: If set to `True`, then the directions in which
+            the rays leave the sources depend on the seed
 
         :return: Candidate paths
         """
@@ -110,6 +132,12 @@ class SBCandidateGenerator:
         num_sources = dr.shape(src_positions)[1]
         num_samples = samples_per_src*num_sources
         max_num_paths = max_num_paths_per_src*num_sources
+
+        self._specular_suffixes = specular_suffixes
+        shift = np.random.default_rng(seed).random(2) if shift_directions\
+            else (0., 0.)
+        self._lattice_shift = mi.Point2f(*(dr.opaque(mi.Float, float(x))
+                                           for x in shift))
 
         # Set the seed of the sampler
         self._sampler.seed(seed, num_samples)
@@ -140,6 +168,7 @@ class SBCandidateGenerator:
                     diffuse_reflection, refraction, diffraction,
                     edge_diffraction, seed, src_boxes)
 
+        paths.num_candidates = paths_counter_per_source
         return paths
 
     ##################################################
@@ -203,14 +232,16 @@ class SBCandidateGenerator:
         rays = spawn_ray_to(origins, targets)
         valid &= ~mi_scene.ray_test(rays, active=valid)
 
-        # Store the paths
+        # Count the paths of every source, and store no more than its share of
+        # the buffer
+        num_path_per_src = dr.scatter_inc(paths_counter_per_source,
+                                          samples_data.src_indices, valid)
+        buffer_size_per_src = dr.opaque(mi.UInt, paths.buffer_size // num_src)
+        store = valid & (num_path_per_src < buffer_size_per_src)
         # Index where to store the current path.
-        path_ind = dr.scatter_inc(paths.paths_counter, mi.UInt(0), valid)
+        path_ind = dr.scatter_inc(paths.paths_counter, mi.UInt(0), store)
         paths.add_paths(mi.UInt(0), path_ind, samples_data, valid, tgt_indices,
-                        rays.d, -rays.d, valid)
-        # Increment the sources counters
-        dr.scatter_inc(paths_counter_per_source, samples_data.src_indices,
-                       valid)
+                        rays.d, -rays.d, store)
 
     def _shoot_and_bounce(self,
                           mi_scene: mi.Scene,
@@ -307,7 +338,7 @@ class SBCandidateGenerator:
                                   diffraction_enabled)
 
         # Rays
-        ray = spawn_ray_from_sources(fibonacci_lattice, samples_per_src,
+        ray = spawn_ray_from_sources(self._lattice, samples_per_src,
                                      src_positions)
 
         # Move the ray origins out of the boxes which do not occlude them.
@@ -334,18 +365,18 @@ class SBCandidateGenerator:
         num_hashes = len(self.plane_hash_functions)
         hashes = [dr.zeros(mi.UInt64, num_samples) for _ in range(num_hashes)]
 
-        # Counter indicating how many occurrences of a specular chain was found.
-        # Specular chains are considered identical if they share the same
-        # hash. Taking the hash modulo the size of the following array is used
-        # to index this array and increment the counter. If the counter is > 0,
-        # then the specular chain is not considered as new and not stored.
-        # The size of the following array needs therefore to be large enough
-        # to ensure that the number of collisions stays low and that candidates
-        # are not discarded due to collisions.
-        spec_counter_size = dr.maximum(max_num_paths_per_src,
-                                       SBCandidateGenerator.MIN_SPEC_COUNT_SIZE)
-        specular_chain_counters = [dr.zeros(mi.UInt, spec_counter_size*num_sources)
-                                   for _ in range(num_hashes)]
+        # Specular chains found so far, one set per hash function
+        num_slots = num_sources*max(self.SLOTS_PER_PATH*max_num_paths_per_src,
+                                    self.MIN_SPEC_COUNT_SIZE)
+        chains_seen = [HashSet(num_slots) for _ in range(num_hashes)]
+
+        # Not a literal, so that launches with buffers of any size share their
+        # compiled kernel
+        buffer_size_per_src = dr.opaque(mi.UInt, max_num_paths_per_src)
+
+        # Stands for the point of a diffuse reflection in the hash of a path.
+        # Larger than any interaction type.
+        sample_index = mi.UInt64(dr.arange(mi.UInt, num_samples)) + 1024
 
         # Current depth
         depth = dr.full(mi.UInt, 1, num_samples)
@@ -374,10 +405,8 @@ class SBCandidateGenerator:
         # Note: here and in the inner loop, we explicitly exclude some non-state
         # variables from the loop state so that DrJit doesn't have to trace
         # the loop body twice to figure it out.
-        while dr.hint(active, label="shoot_and_bounce", exclude=[
-            specular_chain_counters,
-            paths_counter_per_source,
-        ]):
+        while dr.hint(active, label="shoot_and_bounce",
+                      exclude=[paths_counter_per_source]):
 
             ########################################################
             # Test intersection with the scene and evaluate the
@@ -467,6 +496,9 @@ class SBCandidateGenerator:
                                                         wedges.o + wedges.e_hat*wedges.length)
                 inter_hash = dr.select(int_type == InteractionType.SPECULAR, plane_hash, int_type)
                 inter_hash = dr.select(int_type == InteractionType.DIFFRACTION, edge_hash, inter_hash)
+                if dr.hint(self._specular_suffixes, mode="scalar"):
+                    # No two samples share the point of a diffuse reflection
+                    inter_hash = dr.select(diffuse, sample_index, inter_hash)
                 hashes[i] = hash_fnv1a(inter_hash, h=hashes[i])
 
             # Loop over all targets.
@@ -474,8 +506,7 @@ class SBCandidateGenerator:
             # Target index
             t = mi.UInt(0)
             while dr.hint(t < num_targets, label="shoot_and_bounce_inner",
-                          exclude=[specular_chain_counters,
-                                   paths_counter_per_source]):
+                          exclude=[paths_counter_per_source]):
                 # Position of the target with index t
                 tgt_position = dr.gather(mi.Point3f, tgt_positions, t)
 
@@ -501,34 +532,26 @@ class SBCandidateGenerator:
                 # A specular chain is only considered as candidate if the
                 # intersection point is in LoS with the target. This condition
                 # is used as an heuristic to reduce the number of candidates.
-                # It also helps to reduce the number of access to the hash table
-                # storing the specular chain counter, and therefore reduces the
-                # number of collisions.
+                # It also helps to reduce the number of accesses to the set of
+                # the chains found so far.
                 new_specular = specular_chain & los_visible
 
                 # A specular chain is considered as new, and therefore should
                 # be stored in the `path` structure, if its hash has not been
-                # already observed. To ensure that the path has not
-                # already been stored for the target `t`, we combine it with
-                # the path hash.
+                # already observed. The hash is combined with the source and
+                # the target `t` that the path connects.
                 # We use several hash functions to mitigate the risk of slightly
                 # different paths having a different hash due to numerical precision issues.
                 # A path is considered as new if all hashes are new.
+                link = samples_data.src_indices*num_targets + t
                 for i in range(num_hashes):
-                    path_target_hash = hash_fnv1a(t, h=hashes[i])
-                    counter_ind = path_target_hash % spec_counter_size
-                    counter_ind += spec_counter_size*samples_data.src_indices
-                    # If the sample is a specular chain, then the counter
-                    # corresponding to its hash is increased, and we check that the
-                    # counter value previous to its increment equals 0.
-                    # To avoid race conditions where 2 threads increment first one of
-                    # the counters and therefore neither is considered as new, it is
-                    # important to use `new_specular` as the active mask for this
-                    # operation. This way, only threads that are considered as new
-                    # *so far* will increment the next counter.
-                    samples_counter = dr.scatter_inc(specular_chain_counters[i],
-                                                     counter_ind, new_specular)
-                    new_specular &= samples_counter == 0
+                    # To avoid race conditions where 2 threads insert first in
+                    # one of the sets and therefore neither is considered as
+                    # new, it is important to use `new_specular` as the active
+                    # mask for this operation. This way, only threads that are
+                    # considered as new *so far* insert in the next set.
+                    new_specular = chains_seen[i].insert(
+                        hash_fnv1a(link, h=hashes[i]), new_specular)
 
                 # Store the paths
                 store = active & (valid | new_specular)
@@ -539,7 +562,7 @@ class SBCandidateGenerator:
                                                   store)
                 # If we exceeded the specified maximum number of paths,
                 # then paths are discarded
-                store &= num_path_per_src < max_num_paths_per_src
+                store &= num_path_per_src < buffer_size_per_src
 
                 # Index where to store the current path.
                 path_ind = dr.scatter_inc(paths.paths_counter, mi.UInt(0),
@@ -565,6 +588,16 @@ class SBCandidateGenerator:
 
             # Reset the value of specular_chain in case of a diffuse reflection
             specular_chain |= diffuse
+
+    def _lattice(self, num_points: int) -> mi.Point2f:
+        """
+        Points on the unit square for the directions of the rays
+
+        A shift that wraps around at the borders keeps the points of the lattice
+        as evenly spread as they are.
+        """
+        points = fibonacci_lattice(num_points) + self._lattice_shift
+        return dr.minimum(points - dr.floor(points), dr.one_minus_epsilon(mi.Float))
 
     def _sample_radio_material(self,
                                si: mi.SurfaceInteraction3f,

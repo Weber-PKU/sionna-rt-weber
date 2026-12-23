@@ -59,6 +59,7 @@ class FieldCalculator:
                  tgt_orientations: mi.Point3f,
                  src_antenna_patterns: List[Callable[[mi.Float,mi.Float], Tuple[mi.Complex2f,mi.Complex2f]]],
                  tgt_antenna_patterns: List[Callable[[mi.Float,mi.Float], Tuple[mi.Complex2f,mi.Complex2f]]],
+                 object_velocities: mi.Vector3f | None = None,
                  ):
         r"""
         Computes the channel coefficients and delays for the given paths
@@ -73,6 +74,7 @@ class FieldCalculator:
         :param tgt_orientations: Targets orientations specified through three angles [rad] corresponding to a 3D rotation as defined in :eq:`rotation`
         :param src_antenna_patterns: Antenna pattern of the sources
         :param tgt_antenna_patterns: Antenna pattern of the targets
+        :param object_velocities: Velocities of the objects of the scene, indexed by object ID. If `None` (default), they are read from the shapes.
 
         :return: Paths buffer with channel coefficients, delays, and Doppler shifts set
         """
@@ -94,7 +96,7 @@ class FieldCalculator:
             # Transport the electric fields along the paths
             e_fields, tau, doppler, ki_world = self.transport_electric_field(
                 e_fields_tx, wavelength, paths, samples_per_src, diffraction,
-                src_positions, tgt_positions)
+                src_positions, tgt_positions, object_velocities)
 
             # Project the incident fields on the receiver antenna patterns
             a, valid_a = self.compute_channel_coefficients(
@@ -183,7 +185,8 @@ class FieldCalculator:
         samples_per_src: int,
         diffraction_enabled: bool,
         src_positions: mi.Point3f,
-        tgt_positions: mi.Point3f
+        tgt_positions: mi.Point3f,
+        object_velocities: mi.Vector3f | None = None
     ) -> Tuple[List[mi.Vector4f], mi.Float, mi.Float, mi.Vector3f]:
         # pylint: disable=line-too-long
         r"""
@@ -204,6 +207,7 @@ class FieldCalculator:
         :param diffraction_enabled: If set to `True`, then the diffraction is computed
         :param src_positions: Positions of the sources
         :param tgt_positions: Positions of the targets
+        :param object_velocities: Velocities of the objects of the scene, indexed by object ID. If `None` (default), they are read from the shapes.
 
         :return: Electric fields incident on the targets, propagation delays [s], Doppler shifts [Hz], and directions of propagation of the waves incident on the targets
         """
@@ -276,7 +280,8 @@ class FieldCalculator:
 
         # Exclude the non-loop variable `wavelength` to avoid having to
         # trace the loop twice, which is expensive.
-        while dr.hint(active, mode=self.loop_mode, exclude=[wavelength]):
+        while dr.hint(active, mode=self.loop_mode,
+                      exclude=[wavelength, object_velocities]):
 
             # Flag set to True if this is the last depth
             last_depth = depth == max_depth
@@ -330,8 +335,8 @@ class FieldCalculator:
                 ki_world, ko_world, e_fields, solid_angle, s, s_prime, active)
 
             # Update the Doppler
-            self._update_doppler_shift(shape, doppler, wavelength, ki_world,
-                                       ko_world, active)
+            self._update_doppler_shift(shape, object_velocities, doppler,
+                                       wavelength, ki_world, ko_world, active)
 
             # Update the path length
             path_length += dr.select(active, length, 0.)
@@ -649,6 +654,7 @@ class FieldCalculator:
 
     def _update_doppler_shift(self,
                               shape: mi.ShapePtr,
+                              object_velocities: mi.Vector3f | None,
                               doppler: mi.Float,
                               wavelength: mi.Float,
                               ki_world: mi.Vector3f,
@@ -661,6 +667,8 @@ class FieldCalculator:
         The ``doppler`` array is updated in-place.
 
         :param shape: Intersected shape
+        :param object_velocities: Velocities indexed by object ID, or `None` to
+            read them from the shapes
         :param doppler: Array of Doppler shifts to update
         :param wavelength: Wavelength [m]
         :param ki_world: Direction of propagation of the incident wave
@@ -671,9 +679,13 @@ class FieldCalculator:
         num_paths = dr.shape(active)[0]
 
         # Velocity vector of the intersected object
-        v_world = shape.eval_attribute_3("velocity",
-                                         dr.zeros(mi.SurfaceInteraction3f, num_paths),
-                                         active)
+        if object_velocities is None:
+            v_world = shape.eval_attribute_3("velocity",
+                                             dr.zeros(mi.SurfaceInteraction3f, num_paths),
+                                             active)
+        else:
+            v_world = dr.gather(mi.Vector3f, object_velocities,
+                                dr.reinterpret_array(mi.UInt, shape), active)
 
         # Effective velocity [m/s]
         v_effective = dr.dot(ko_world - ki_world, v_world)

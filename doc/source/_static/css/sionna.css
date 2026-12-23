@@ -68,3 +68,12 @@ div.math mjx-container {
     overflow-x: auto;
     overflow-y: hidden;
 }
+
+/* Wide tables and code of the simulation manual: use the width of large screens, and wrap plain text instead of cutting it off. */
+.bd-main .bd-content .bd-article-container {
+    max-width: 75em;
+}
+
+div.highlight-text pre {
+    white-space: pre-wrap;
+}

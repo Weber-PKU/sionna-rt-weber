@@ -1,2 +1,0 @@
-37 passed in 2.25s
-116 passed in 10.00s

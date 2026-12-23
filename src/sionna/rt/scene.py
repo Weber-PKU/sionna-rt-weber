@@ -1077,6 +1077,14 @@ class Scene:
         # List of shapes
         shapes = self._scene.shapes()
 
+        # Names that the file gives to shapes and materials, wherever in it. A
+        # name made up below must not take one of them.
+        unnamed = ("", "__root__")
+        given_names = {sionna.rt.SceneObject.shape_id_to_name(s.id())
+                       for s in shapes if s.id() not in unnamed}
+        given_names |= {s.bsdf().name for s in shapes
+                        if isinstance(s.bsdf(), sionna.rt.RadioMaterialBase)}
+
         # Parse all shapes in the scene
         for s in shapes:
 
@@ -1101,8 +1109,17 @@ class Scene:
                     " `<bsdf type=\"radio-material\" ...>`)."
                 )
 
+            # A shape merged from several ones has no name. It gets that of its
+            # material, by which they were merged, so that it has the same name
+            # whenever the scene is loaded.
+            name = None
+            if s.id() in unnamed:
+                name = f"merged-{bsdf.name}"
+                while name in given_names or self.get(name) is not None:
+                    name += "+"
+
             # Instantiate the scene object
-            scene_object = sionna.rt.SceneObject(mi_mesh=s,
+            scene_object = sionna.rt.SceneObject(mi_mesh=s, name=name,
                                                  remove_duplicate_vertices=remove_duplicate_vertices)
 
             # Add a scene object to the scene

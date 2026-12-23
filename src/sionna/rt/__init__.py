@@ -6,7 +6,7 @@
 
 # pylint: disable=wrong-import-position
 
-__version__ = "2.2.1+weber.3"
+__version__ = "2.2.1+weber.4"
 
 import importlib
 
@@ -44,6 +44,7 @@ from .preview import Previewer
 from .scene_object import SceneObject
 from .sliced_integrator import SlicedPathIntegrator, SlicedDepthIntegrator
 from .twosided_area import TwosidedAreaEmitter
+from . import sim
 
 # Register the defined materials once a Mitsuba variant is set
 def sionna_rt_variant_cb(old: str, new: str):

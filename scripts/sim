@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The command line of this copy of the engine, with a Python that can run it: scripts/sim <command> ... (scripts/sim --help).
+# It takes the Python named in PY, else the environment of the manual (~/venvs/sionna_weber3), else the first one that has NumPy.
+# "scripts/sim python ..." runs that Python itself.
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+for python in "${PY:-$HOME/venvs/sionna_weber3/bin/python}" python3 python "$HOME"/.conda/envs/*/bin/python "$HOME"/.conda/envs/*/python.exe; do
+  if "$python" -s -c "import numpy" > /dev/null 2>&1; then
+    [ "${1:-}" != python ] || { shift; exec "$python" -s "$@"; }
+    exec "$python" -s "$repo/src/sionna/rt/sim/cli.py" "$@"
+  fi
+  [ -z "${PY:-}" ] || break                                       # a Python that was named, and is no good, is not replaced
+done
+echo "no Python with NumPy found: name one with PY=<path>" >&2
+exit 1

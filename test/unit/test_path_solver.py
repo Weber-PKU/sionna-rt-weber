@@ -698,3 +698,63 @@ def test_wedge_diffraction_reflection_boundary_sign(polarization):
     jump = (a_diffracted_without - a_diffracted_with) / a_specular
     assert jump.real > 0.5
     assert np.isclose(jump, 0.933 - 0.061j, atol=0.05)
+
+
+def test_shift_directions():
+    """With `shift_directions`, launches with other seeds send other rays, and
+    each still covers the sphere evenly"""
+    generator = sionna.rt.path_solvers.SBCandidateGenerator()
+    n = 100_000
+    lattice = {}
+    for seed, shifted in ((1, False), (2, False), (1, True), (2, True)):
+        shift = np.random.default_rng(seed).random(2) if shifted else (0., 0.)
+        generator._lattice_shift = mi.Point2f(*map(float, shift))
+        points = np.array(generator._lattice(n))
+        assert (points >= 0.).all() and (points < 1.).all()
+        counts, *_ = np.histogram2d(*points, bins=20, range=[[0, 1], [0, 1]])
+        assert np.abs(counts - n/400).max() < 0.1*n/400
+        lattice[seed, shifted] = points
+    assert np.array_equal(lattice[1, False], lattice[2, False])
+    assert np.abs(lattice[1, True] - lattice[2, True]).max() > 0.01
+    with pytest.raises(TypeError, match="shift_directions"):
+        PathSolver()(load_scene(sionna.rt.scene.floor_wall),
+                     shift_directions=1)
+
+
+@pytest.mark.parametrize("deterministic", [False, True])
+def test_too_small_a_buffer_is_told_and_keeps_to_itself(deterministic):
+    """All candidates are counted, also those without a place, in the line of
+    sight as well as after the bounces. Every source keeps to its share of the
+    buffer, and what is stored are whole paths."""
+    scene = load_scene(sionna.rt.scene.simple_street_canyon)
+    scene.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso",
+                                 polarization="V")
+    scene.rx_array = scene.tx_array
+    for i in range(2):
+        scene.add(Transmitter(f"tx{i}", [-30. + i, 0., 10.]))
+    for i in range(5):
+        scene.add(Receiver(f"rx{i}", [2.*i, -3. + i, 1.5]))
+    solver = PathSolver(deterministic=deterministic)
+
+    # Line of sight only: ten free links and room for two paths of every source
+    paths = solver(scene, max_depth=0, max_num_paths_per_src=2)
+    valid = paths.valid.numpy()
+    assert paths.num_candidates.tolist() == [5, 5]
+    assert valid.sum(axis=(0, 2)).tolist() == [2, 2]
+    away = np.array([[2.*i, -3. + i, 1.5] for i in range(5)])[:, None]\
+        - np.array([[-30., 0., 10.], [-29., 0., 10.]])[None]
+    delay = np.linalg.norm(away, axis=-1) / speed_of_light
+    assert np.allclose(paths.tau.numpy()[..., 0][valid[..., 0]],
+                       delay[valid[..., 0]], rtol=1e-5)
+
+    # With bounces: the number does not depend on the room
+    many = {"max_depth": 3, "samples_per_src": 10**5, "seed": 1}
+    enough = solver(scene, max_num_paths_per_src=10**5, **many)
+    few = solver(scene, max_num_paths_per_src=20, **many)
+    assert (enough.num_candidates > 40).all()
+    assert few.valid.numpy().sum(axis=(0, 2)).max() <= 20
+    if deterministic:
+        # Two chains that share a slot of the smaller table are one
+        assert (few.num_candidates > 20).all()
+    else:
+        assert np.allclose(few.num_candidates, enough.num_candidates, rtol=.02)

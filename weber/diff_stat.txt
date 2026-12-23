@@ -1,8 +1,0 @@
- .gitignore                                         |   1 +
- pyproject.toml                                     |   2 +-
- src/sionna/rt/__init__.py                          |   2 +-
- src/sionna/rt/path_solvers/image_method.py         |  12 +-
- .../rt/path_solvers/sb_candidate_generator.py      |  13 +-
- src/sionna/rt/radio_materials/radio_material.py    |  32 ++--
- test/unit/test_path_solver.py                      | 198 ++++++++++++++++++++-
- 7 files changed, 234 insertions(+), 26 deletions(-)

@@ -13,6 +13,10 @@ from sionna.rt.utils import spawn_ray_to, offset_p, first_order_diffraction_poin
 from sionna.rt.constants import InteractionType, MIN_SEGMENT_LENGTH, EPSILON_FLOAT
 from .paths_buffer import PathsBuffer, PathsBufferBase
 
+# Two surfaces are one mirror if the images of a point in them lie closer to each
+# other than this, squared [m^2]
+SAME_IMAGE = 1e-4
+
 
 class ImageMethod:
     r"""
@@ -670,7 +674,7 @@ class ImageMethod:
 
             valid_specular = specular_reflection & (
                 hit_expected_prim
-                | (dr.squared_norm(exp_img_img - new_img_img) < 1e-4)
+                | (dr.squared_norm(exp_img_img - new_img_img) < SAME_IMAGE)
             )
             # Refractions don't affect path geometry, so they are always valid
             if strict_objects:

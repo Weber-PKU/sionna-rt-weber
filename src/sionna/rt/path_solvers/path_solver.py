@@ -9,12 +9,15 @@ from numbers import Integral
 import drjit as dr
 import mitsuba as mi
 
+from .chain_evaluator import ChainEvaluator, InteractionChains
+from .end_points import EndPoints
 from .sb_candidate_generator import SBCandidateGenerator
 from .sb_deterministic import SBDeterministicCandidateGenerator
 from .image_method import ImageMethod
 from .field_calculator import FieldCalculator
 from .paths import Paths
 from .paths_buffer import PathsBuffer
+from .specular_suffix import SuffixSampler
 from sionna.rt import Scene
 
 
@@ -139,6 +142,18 @@ class PathSolver:
         self._image_method = ImageMethod()
         # Instantiate the Field Calculator
         self._field_calculator = FieldCalculator()
+        # Instantiate the estimator of how likely specular suffixes are found
+        self._suffix_sampler = SuffixSampler()
+        # Instantiate the solver of given interaction chains
+        self._chain_evaluator = ChainEvaluator(self._image_method,
+                                               self._field_calculator)
+
+    @property
+    def num_unrecorded(self) -> int:
+        r"""How often :meth:`evaluate_chains` was slow because the scene has an
+        antenna pattern or a radio material from outside this package. See
+        :class:`~sionna.rt.path_solvers.chain_evaluator.ChainEvaluator`."""
+        return self._chain_evaluator.num_unrecorded
 
     @property
     def loop_mode(self):
@@ -177,6 +192,8 @@ class PathSolver:
         edge_diffraction: bool = False,
         diffraction_lit_region: bool = True,
         seed: int = 42,
+        specular_suffixes: bool = False,
+        shift_directions: bool = False,
     ) -> Paths:
         # pylint: disable=line-too-long
         r"""
@@ -198,6 +215,18 @@ class PathSolver:
         :param seed: Non-negative seed. A fixed seed does not guarantee
                      deterministic results unless the solver is constructed with
                      ``deterministic=True``.
+        :param specular_suffixes: Enables all paths that go on specularly after
+            their last diffuse reflection. If `False` (default), then of all
+            points that scatter toward one mirror only one is kept, so that
+            nearly all power of such paths is missing. Requires
+            ``deterministic=False`` and ``refraction=False``: how likely such a
+            path is found is not known if it may also pass through objects.
+            ``paths.suffixes`` tells how many of these paths there are.
+        :param shift_directions: If `True`, then the directions in which rays
+            leave the sources depend on ``seed``. If `False` (default), they are
+            the same for every seed, which then only decides on the interactions
+            with the scene. Launches meant to find what others missed need new
+            directions. Requires ``deterministic=False``.
 
         :return: Computed paths, as an instance of :class:`~sionna.rt.Paths`
         """
@@ -237,6 +266,16 @@ class PathSolver:
             raise TypeError("`edge_diffraction` must be a bool")
         if not isinstance(diffraction_lit_region, bool):
             raise TypeError("`diffraction_lit_region` must be a bool")
+        if not isinstance(specular_suffixes, bool):
+            raise TypeError("`specular_suffixes` must be a bool")
+        if not isinstance(shift_directions, bool):
+            raise TypeError("`shift_directions` must be a bool")
+        if (specular_suffixes or shift_directions) and isinstance(
+                self._candidate_generator, SBDeterministicCandidateGenerator):
+            raise ValueError("`specular_suffixes` and `shift_directions` require"
+                             " a solver with `deterministic=False`")
+        if specular_suffixes and refraction:
+            raise ValueError("`specular_suffixes` requires `refraction=False`")
         if isinstance(seed, bool) or not isinstance(seed, Integral):
             raise TypeError("`seed` must be an integer")
         if seed < 0:
@@ -245,18 +284,10 @@ class PathSolver:
         # Check that the scene is all set for simulations
         scene.all_set(radio_map=False)
 
-        # Generates sources positions and orientations
-        src_positions, src_orientations, rel_ant_positions_tx, tx_velocities = (
-            scene.sources(synthetic_array, True)
-        )
-        tgt_positions, tgt_orientations, rel_ant_positions_rx, rx_velocities = (
-            scene.targets(synthetic_array, True)
-        )
-
-        # Trace paths and compute channel impulse responses
-        src_antenna_patterns = scene.tx_array.antenna_pattern.patterns
-        tgt_antenna_patterns = scene.rx_array.antenna_pattern.patterns
-        dr.make_opaque(src_positions, tgt_positions, src_orientations, tgt_orientations)
+        # Sources and targets of the paths
+        end_points = EndPoints.from_scene(scene, synthetic_array)
+        src_positions = end_points.src_positions
+        tgt_positions = end_points.tgt_positions
 
         # Generate candidates
         paths_buffer = self._candidate_generator(
@@ -273,6 +304,8 @@ class PathSolver:
             diffraction=diffraction,
             edge_diffraction=edge_diffraction,
             seed=seed,
+            specular_suffixes=specular_suffixes,
+            shift_directions=shift_directions,
         )
 
         paths_buffer.schedule()
@@ -295,6 +328,13 @@ class PathSolver:
             diffraction_lit_region=diffraction_lit_region,
         )
 
+        # Weight the paths with a specular suffix by the chance to find it
+        suffixes = None
+        if specular_suffixes and diffuse_reflection:
+            paths_buffer.discard_invalid()
+            suffixes = self._suffix_sampler(scene.mi_scene, paths_buffer,
+                                            src_positions, tgt_positions, seed)
+
         # Compute channel coefficients and delays
         paths_buffer = self._field_calculator(
             wavelength=scene.wavelength,
@@ -303,28 +343,20 @@ class PathSolver:
             diffraction=diffraction,
             src_positions=src_positions,
             tgt_positions=tgt_positions,
-            src_orientations=src_orientations,
-            tgt_orientations=tgt_orientations,
-            src_antenna_patterns=src_antenna_patterns,
-            tgt_antenna_patterns=tgt_antenna_patterns,
+            src_orientations=end_points.src_orientations,
+            tgt_orientations=end_points.tgt_orientations,
+            src_antenna_patterns=end_points.src_antenna_patterns,
+            tgt_antenna_patterns=end_points.tgt_antenna_patterns,
         )
 
         # Discard invalid paths
         paths_buffer.discard_invalid()
 
-        # Build the path object
-        paths = Paths(
-            scene,
-            src_positions,
-            tgt_positions,
-            tx_velocities,
-            rx_velocities,
-            synthetic_array,
-            paths_buffer,
-            rel_ant_positions_tx,
-            rel_ant_positions_rx,
-        )
-
+        paths = self._build_paths(scene, end_points, synthetic_array,
+                                  paths_buffer)
+        paths.suffixes = suffixes
+        if paths_buffer.num_candidates is not None:
+            paths.num_candidates = paths_buffer.num_candidates.numpy()
         return paths
 
     def evaluate_chains(
@@ -345,40 +377,58 @@ class PathSolver:
         edge_diffraction: bool = False,
         diffraction_lit_region: bool = True,
         strict_objects: bool = True,
+        fixed_part_tolerance: float = 0.001,
     ) -> Paths:
         # pylint: disable=line-too-long
         r"""
-        Evaluates given interaction chains on the current scene (weber.3)
+        Solves given interaction chains on the scene as it is now, without rays
 
-        No ray is launched and no hash table is used: every chain is solved
-        deterministically with the image method (images, diffraction point on
-        the edge, backtracking with occlusion tests) and the field calculator,
-        as the regular solver does for the candidates it finds. A chain names,
-        per depth, the interaction type, the object (``object_id`` of this
-        process) and the primitive; a diffraction also names the local edge of
+        Every chain is solved as the regular solver solves the candidates it
+        finds: with the image method (images, diffraction point on the edge,
+        backtracking with occlusion tests) and the field calculator. A chain
+        names, per depth, the interaction type, the object (``object_id`` of
+        this process) and the primitive; a diffraction also names the edge of
         its primitive. Positions, orientations and velocities of the devices
         and objects are read from the scene as it is now, so the same chains
-        can be evaluated at successive snapshots of a moving scene.
+        can be solved at successive instants of a moving scene.
 
         Supported interactions: line of sight (all types none), specular
         reflection, refraction, one diffraction per chain, and diffuse
-        reflections. A chain with diffuse reflections is a fixed scatterer
-        chain: its interaction points up to the last diffuse reflection are
+        reflections. A chain with diffuse reflections is one of fixed
+        scatterers: its interaction points up to the last diffuse reflection are
         given (``vertices``, world frame, as they are now), the segments
-        between them are tested for occlusion, the specular suffix after the
-        last diffuse reflection is solved with the image method, and the field
-        uses the sampling probabilities of the launch that found the chain
-        (``probs``) and its ``samples_per_src``, so that the chain keeps the
-        weight it had in that launch.
+        between them are tested for occlusion, the specular suffix after them
+        is solved with the image method, and the field uses the sampling
+        probabilities of the launch that found the chain (``probs``) and its
+        ``samples_per_src``, so that the chain keeps the weight it had in that
+        launch.
+
+        The given points do not move with the ends of the path. If a mirror or
+        a passage through an object is among them, the chain is a path only
+        while the ray from the point before it goes on to the point after it, if
+        every point may be wrong by ``fixed_part_tolerance``. As long as the
+        source and the scatterers stand still, it always does. Allow for as much
+        as a scatterer moves between two launches if its chains are to live that
+        long.
 
         :param scene: Scene, with its transmitters and receivers
-        :param src_indices: Source (transmitter) index of every chain, shape [N]
-        :param tgt_indices: Target (receiver) index of every chain, shape [N]
+        :param src_indices: Source index of every chain, shape [N]: with
+            synthetic arrays the number of the transmitter; otherwise that of
+            the antenna, counted through all transmitters, the antennas of one
+            next to each other. ``src`` of :meth:`Paths.buffer_rows`.
+        :param tgt_indices: Target index of every chain, shape [N], counted in
+            the same way through the receivers. ``tgt`` of
+            :meth:`Paths.buffer_rows`.
         :param types: Interaction types, shape [N, D]; ``D`` is the maximum depth
         :param shapes: Object ids (``SceneObject.object_id``), shape [N, D]
         :param primitives: Primitive indices, shape [N, D]
         :param wedge_local_edges: Local edge (0, 1, 2) of the diffraction
             primitive, shape [N]; required if a chain diffracts
+        :param vertices: Interaction points [N, D, 3] (world frame); used for
+            the depths up to the last diffuse reflection of diffuse chains
+        :param probs: Sampling probabilities [N, D] of the launch that found
+            each chain; used for diffuse chains
+        :param samples_per_src: ``samples_per_src`` of that launch
         :param synthetic_array: As in :meth:`__call__`
         :param diffraction: Must be `True` if a chain diffracts
         :param edge_diffraction: Accept diffraction on free edges
@@ -386,286 +436,54 @@ class PathSolver:
         :param strict_objects: Require every reflection and refraction to hit
             the object it names (a reflection may slide onto a coplanar
             triangle of the same object)
-        :param vertices: Interaction points [N, D, 3] (world frame); used for
-            the depths up to the last diffuse reflection of diffuse chains
-        :param probs: Sampling probabilities [N, D] of the launch that found
-            each chain; used for diffuse chains
-        :param samples_per_src: ``samples_per_src`` of that launch
+        :param fixed_part_tolerance: Distance [m] by which the given points may
+            be wrong, besides what a launch leaves. See
+            :class:`~sionna.rt.path_solvers.chain_evaluator.InteractionChains`.
 
-        :return: Paths. ``paths.chain_index`` (numpy, per path of the internal
-            buffer, aligned with ``paths.buffer_rows()``) gives the input chain
-            of every valid path.
+        :return: Paths. ``paths.chain_index`` (numpy, one entry per row of
+            ``paths.buffer_rows()``) gives the input chain of every valid path.
         """
-        import numpy as np
-        from sionna.rt.constants import InteractionType, MIN_SEGMENT_LENGTH
-        from sionna.rt.utils import spawn_ray_to
-        from sionna.rt.utils.wedges import wedge_geometry
-
-        types = np.asarray(types, np.uint32)
-        if types.ndim != 2:
-            raise ValueError("`types` must have shape [N, D]")
-        n, max_depth = types.shape
-        shapes = np.asarray(shapes, np.uint32).reshape(n, max_depth)
-        primitives = np.asarray(primitives, np.uint32).reshape(n, max_depth)
-        src_indices = np.asarray(src_indices, np.uint32).reshape(n)
-        tgt_indices = np.asarray(tgt_indices, np.uint32).reshape(n)
-        is_dfs = types == InteractionType.DIFFUSE
-        row_dfs = is_dfs.any(1)
-        # depth (1-based) of the last diffuse reflection, 0 if none
-        last_dfs = np.where(row_dfs, types.shape[1] - np.argmax(is_dfs[:, ::-1], 1), 0)
-        if row_dfs.any() and (vertices is None or probs is None):
-            raise ValueError("diffuse chains need `vertices` and `probs`")
-        is_diff = types == InteractionType.DIFFRACTION
-        if (row_dfs & is_diff.any(1)).any():
-            raise ValueError("chains with both diffuse reflection and diffraction are not supported")
-        if (is_diff.sum(1) > 1).any():
-            raise ValueError("at most one diffraction per chain")
-        any_diff = bool(is_diff.any())
-        if any_diff and not diffraction:
+        chains = InteractionChains(src_indices, tgt_indices, types, shapes,
+                                   primitives, wedge_local_edges, vertices,
+                                   probs, fixed_part_tolerance)
+        if chains.diffracts and not diffraction:
             raise ValueError("chains diffract: set `diffraction=True`")
-        if any_diff and wedge_local_edges is None:
-            raise ValueError("`wedge_local_edges` is required for diffraction")
-        # The interactions of a chain must be contiguous from depth 1
-        nz = types != InteractionType.NONE
-        depth_n = nz.sum(1)
-        if (nz != (np.arange(max_depth)[None, :] < depth_n[:, None])).any():
-            raise ValueError("interactions must be contiguous from depth 1")
 
         scene.all_set(radio_map=False)
-        src_positions, src_orientations, rel_ant_positions_tx, tx_velocities = (
-            scene.sources(synthetic_array, True)
-        )
-        tgt_positions, tgt_orientations, rel_ant_positions_rx, rx_velocities = (
-            scene.targets(synthetic_array, True)
-        )
-        src_antenna_patterns = scene.tx_array.antenna_pattern.patterns
-        tgt_antenna_patterns = scene.rx_array.antenna_pattern.patterns
-        dr.make_opaque(src_positions, tgt_positions, src_orientations, tgt_orientations)
-
-        buf = PathsBuffer(n, max_depth, diffraction)
-        if n == 0:
-            buf.discard_invalid()
-            paths = Paths(scene, src_positions, tgt_positions, tx_velocities,
-                          rx_velocities, synthetic_array, buf,
-                          rel_ant_positions_tx, rel_ant_positions_rx)
-            paths.chain_index = np.zeros(0, np.int64)
-            return paths
-
-        # pylint: disable=protected-access
-        dsz = buf.depth_dim_size
-        buf._src_indices = mi.UInt(src_indices)
-        buf._tgt_indices = mi.UInt(tgt_indices)
-        buf._interaction_types = mi.TensorXu(mi.UInt(types.ravel()), shape=(n, dsz))
-        buf._shapes = mi.TensorXu(mi.UInt(shapes.ravel()), shape=(n, dsz))
-        buf._primitives = mi.TensorXu(mi.UInt(primitives.ravel()), shape=(n, dsz))
-        pr_np = np.ones((n, dsz), np.float32)
-        if probs is not None:
-            pr_np = np.where(row_dfs[:, None], np.asarray(probs, np.float32).reshape(n, dsz), 1.0).astype(np.float32)
-        buf._probs = mi.TensorXf(mi.Float(pr_np.ravel()), shape=(n, dsz))
-
-        # Reflection planes: the image method reads a point of the plane from
-        # the vertex buffer; take a vertex of the named triangle as it is now
-        vx = np.zeros((n, dsz), np.float32)
-        vy = np.zeros((n, dsz), np.float32)
-        vz = np.zeros((n, dsz), np.float32)
-        for d in range(max_depth):
-            act_np = types[:, d] == InteractionType.SPECULAR
-            if not act_np.any():
-                continue
-            act = mi.Bool(act_np)
-            mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[:, d]))
-            prim = mi.UInt(primitives[:, d])
-            f = mesh.face_indices(prim, act)
-            v = mesh.vertex_position(f.x, act)
-            vx[:, d] = np.where(act_np, np.array(v.x), 0)
-            vy[:, d] = np.where(act_np, np.array(v.y), 0)
-            vz[:, d] = np.where(act_np, np.array(v.z), 0)
-        if row_dfs.any():
-            # fixed points of diffuse chains, up to (and including) the last diffuse reflection
-            vv = np.asarray(vertices, np.float32).reshape(n, max_depth, 3)
-            pre = (np.arange(max_depth)[None, :] < last_dfs[:, None])
-            vx = np.where(pre, vv[..., 0], vx); vy = np.where(pre, vv[..., 1], vy); vz = np.where(pre, vv[..., 2], vz)
-        buf._vertices_x = mi.TensorXf(mi.Float(vx.ravel()), shape=(n, dsz))
-        buf._vertices_y = mi.TensorXf(mi.Float(vy.ravel()), shape=(n, dsz))
-        buf._vertices_z = mi.TensorXf(mi.Float(vz.ravel()), shape=(n, dsz))
-
-        candidate = np.ones(n, bool)
-        if diffraction:
-            row_diff = is_diff.any(1)
-            dd = np.where(row_diff, is_diff.argmax(1), 0)
-            ar = np.arange(n)
-            act = mi.Bool(row_diff)
-            mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[ar, dd]))
-            le = np.zeros(n, np.uint32) if wedge_local_edges is None else \
-                np.asarray(wedge_local_edges, np.int64).reshape(n)
-            if (row_diff & ((le < 0) | (le > 2))).any():
-                raise ValueError("`wedge_local_edges` must be 0, 1 or 2")
-            le = np.where(row_diff, le, 0).astype(np.uint32)
-            wedges = wedge_geometry(mesh, mi.UInt(primitives[ar, dd]), mi.UInt(le), act)
-            ok = np.array(wedges.length) > 0
-            if not edge_diffraction:
-                ok &= np.array(wedges.primn) != np.array(wedges.prim0)
-            candidate &= ~row_diff | ok
-            buf._diffracting_wedges = wedges
-
-        # Line of sight: tested directly, as the candidate generator does
-        los = depth_n == 0
-        if los.any():
-            act = mi.Bool(los)
-            o = dr.gather(mi.Point3f, src_positions, mi.UInt(src_indices), act)
-            t = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices), act)
-            valid = act & (dr.norm(t - o) > MIN_SEGMENT_LENGTH)
-            rays = spawn_ray_to(o, t)
-            valid &= ~scene.mi_scene.ray_test(rays, active=valid)
-            buf.valid = dr.select(valid, True, buf.valid)
-            buf.set_k_tx(rays.d, valid)
-            buf.set_k_rx(-rays.d, valid)
-        candidate &= ~los
-
-        if row_dfs.any():
-            # Diffuse chains: the segments from the source up to the last
-            # diffuse point must be free (the image method checks only the
-            # suffix after it); the departure direction is that of the first
-            # segment
-            k = np.nonzero(row_dfs)[0]
-            sp = dr.gather(mi.Point3f, src_positions, mi.UInt(src_indices[k]))
-            sp = np.stack([np.array(sp.x), np.array(sp.y), np.array(sp.z)], -1).astype(np.float64)
-            vv = np.asarray(vertices, np.float64).reshape(n, max_depth, 3)[k]
-            free = np.ones(len(k), bool)
-            # Every fixed interaction (up to the last diffuse reflection) must
-            # be entered and left on the same side of its surface; segments
-            # start from a point pushed off the surface along its normal
-            nrm = np.zeros((len(k), max_depth, 3))
-            for d in range(max_depth):
-                act_np = d < last_dfs[k]
-                if not act_np.any():
-                    break
-                mesh = dr.reinterpret_array(mi.MeshPtr, mi.UInt(shapes[k, d]))
-                nn_ = mesh.face_normal(mi.UInt(primitives[k, d]), mi.Bool(act_np))
-                nrm[:, d] = np.stack([np.array(nn_.x), np.array(nn_.y), np.array(nn_.z)], -1)
-            tpk = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices[k]))
-            tpk = np.stack([np.array(tpk.x), np.array(tpk.y), np.array(tpk.z)], -1).astype(np.float64)
-            for d in range(max_depth):
-                act = d < last_dfs[k]
-                if not act.any():
-                    break
-                before = sp if d == 0 else vv[:, d - 1]
-                ends_here = (d + 1 == last_dfs[k]) & (depth_n[k] == last_dfs[k])
-                after = np.where(ends_here[:, None], tpk, vv[:, min(d + 1, max_depth - 1)])
-                has_after = (d + 1 < last_dfs[k]) | ends_here
-                si_ = ((before - vv[:, d]) * nrm[:, d]).sum(1); so_ = ((after - vv[:, d]) * nrm[:, d]).sum(1)
-                refr = types[k, d] == InteractionType.REFRACTION
-                free &= ~(act & has_after & ~refr & (si_ * so_ <= 0))
-            sp_all = np.zeros((n, 3)); sp_all[k] = sp
-            nrm_all = np.zeros((n, max_depth, 3)); nrm_all[k] = nrm
-            prev = sp
-            for d in range(max_depth):
-                act = d < last_dfs[k]
-                if not act.any():
-                    break
-                nxt = vv[:, d]
-                seg = nxt - prev
-                ln = np.linalg.norm(seg, axis=1)
-                dirv = seg / np.maximum(ln, 1e-12)[:, None]
-                eps = 1e-3
-                if d == 0:
-                    o = prev + dirv * eps
-                else:
-                    nd = nrm[:, d - 1] * np.sign(((nxt - prev) * nrm[:, d - 1]).sum(1, keepdims=True) + 1e-30)
-                    o = prev + nd * eps
-                    seg = nxt - o; ln = np.linalg.norm(seg, axis=1); dirv = seg / np.maximum(ln, 1e-12)[:, None]
-                ray = mi.Ray3f(mi.Point3f(*[mi.Float(o[:, i].astype(np.float32)) for i in range(3)]),
-                               mi.Vector3f(*[mi.Float(dirv[:, i].astype(np.float32)) for i in range(3)]))
-                ray.maxt = mi.Float(np.maximum(ln - 2 * eps, 0).astype(np.float32))
-                hit = np.array(scene.mi_scene.ray_test(ray, active=mi.Bool(act & (ln > 2 * eps))))
-                free &= ~(act & hit)
-                free &= ~(act & (ln <= 2 * eps))
-                prev = np.where(act[:, None], nxt, prev)
-            # A chain that ends with its diffuse reflection is connected to
-            # the target directly, as the candidate generator does: test the
-            # last segment here and keep the row out of the image method
-            ends = types[k, np.maximum(depth_n[k] - 1, 0)] == InteractionType.DIFFUSE
-            if ends.any():
-                tp = dr.gather(mi.Point3f, tgt_positions, mi.UInt(tgt_indices[k]))
-                tp = np.stack([np.array(tp.x), np.array(tp.y), np.array(tp.z)], -1).astype(np.float64)
-                li = np.maximum(last_dfs[k] - 1, 0)
-                last = vv[np.arange(len(k)), li]
-                nl = nrm[np.arange(len(k)), li]
-                nl = nl * np.sign(((tp - last) * nl).sum(1, keepdims=True) + 1e-30)
-                eps = 1e-3
-                o = last + nl * eps
-                seg = tp - o
-                ln = np.linalg.norm(seg, axis=1)
-                dirv = seg / np.maximum(ln, 1e-12)[:, None]
-                ray = mi.Ray3f(mi.Point3f(*[mi.Float(o[:, i].astype(np.float32)) for i in range(3)]),
-                               mi.Vector3f(*[mi.Float(dirv[:, i].astype(np.float32)) for i in range(3)]))
-                ray.maxt = mi.Float(np.maximum(ln - 2 * eps, 0).astype(np.float32))
-                hit = np.array(scene.mi_scene.ray_test(ray, active=mi.Bool(ends & (ln > 2 * eps))))
-                ok_end = ends & free & ~hit & (ln > 2 * eps)
-                vrow = np.zeros(n, bool); vrow[k[ok_end]] = True
-                buf.valid = dr.select(mi.Bool(vrow), True, buf.valid)
-                true_dir = (tp - last) / np.maximum(np.linalg.norm(tp - last, axis=1), 1e-12)[:, None]
-                krx = np.zeros((n, 3), np.float32); krx[k] = -true_dir
-                buf.set_k_rx(mi.Vector3f(*[mi.Float(krx[:, i]) for i in range(3)]), mi.Bool(vrow))
-                candidate[k[ends]] = False
-            candidate[k] &= free
-            k0 = vv[:, 0] - sp
-            k0 = k0 / np.maximum(np.linalg.norm(k0, axis=1), 1e-12)[:, None]
-            ktx = np.zeros((n, 3), np.float32); ktx[k] = k0
-            buf.set_k_tx(mi.Vector3f(*[mi.Float(ktx[:, i]) for i in range(3)]), mi.Bool(row_dfs))
-
-        buf = self._image_method(
-            scene=scene.mi_scene,
-            paths=buf,
-            src_positions=src_positions,
-            tgt_positions=tgt_positions,
-            diffraction=diffraction,
-            diffraction_lit_region=diffraction_lit_region,
-            candidates=mi.Bool(candidate),
-            strict_objects=strict_objects,
-            orient_wedges=diffraction,
-        )
-        buf.schedule()
-        dr.eval()
-        if row_dfs.any():
-            k = np.nonzero(row_dfs & (depth_n > last_dfs))[0]          # diffuse chains with a specular suffix
-            if len(k):
-                vx_ = np.array(buf._vertices_x.array).reshape(n, dsz)
-                vy_ = np.array(buf._vertices_y.array).reshape(n, dsz)
-                vz_ = np.array(buf._vertices_z.array).reshape(n, dsz)
-                li = last_dfs[k] - 1
-                vd = np.stack([vx_[k, li], vy_[k, li], vz_[k, li]], -1)
-                vn = np.stack([vx_[k, li + 1], vy_[k, li + 1], vz_[k, li + 1]], -1)
-                vb = np.where((li > 0)[:, None], np.stack([vx_[k, np.maximum(li - 1, 0)], vy_[k, np.maximum(li - 1, 0)],
-                                                           vz_[k, np.maximum(li - 1, 0)]], -1), sp_all[k])
-                ns = nrm_all[k, li]
-                bad = (((vb - vd) * ns).sum(1) * ((vn - vd) * ns).sum(1)) <= 0
-                if bad.any():
-                    vrow = np.zeros(n, bool); vrow[k[bad]] = True
-                    buf.valid = dr.select(mi.Bool(vrow), False, buf.valid)
-        keep1 = np.nonzero(np.array(buf.valid))[0]
-        buf.discard_invalid()
-
-        buf = self._field_calculator(
-            wavelength=scene.wavelength,
-            paths=buf,
-            samples_per_src=samples_per_src,
-            diffraction=diffraction,
-            src_positions=src_positions,
-            tgt_positions=tgt_positions,
-            src_orientations=src_orientations,
-            tgt_orientations=tgt_orientations,
-            src_antenna_patterns=src_antenna_patterns,
-            tgt_antenna_patterns=tgt_antenna_patterns,
-        )
-        buf.schedule()
-        dr.eval()
-        keep2 = np.nonzero(np.array(buf.valid))[0] if buf.buffer_size else np.zeros(0, np.int64)
-        buf.discard_invalid()
-
-        paths = Paths(scene, src_positions, tgt_positions, tx_velocities,
-                      rx_velocities, synthetic_array, buf,
-                      rel_ant_positions_tx, rel_ant_positions_rx)
-        paths.chain_index = keep1[keep2].astype(np.int64)
+        end_points = EndPoints.from_scene(scene, synthetic_array)
+        if chains.size == 0:
+            paths_buffer = PathsBuffer(0, chains.max_depth, diffraction)
+        else:
+            paths_buffer = self._chain_evaluator(
+                scene=scene,
+                chains=chains,
+                end_points=end_points,
+                samples_per_src=samples_per_src,
+                diffraction=diffraction,
+                edge_diffraction=edge_diffraction,
+                diffraction_lit_region=diffraction_lit_region,
+                strict_objects=strict_objects,
+            )
+            paths_buffer.schedule()
+            dr.eval()
+        valid = dr.compress(paths_buffer.valid)
+        paths = self._build_paths(scene, end_points, synthetic_array,
+                                  paths_buffer.gather(valid))
+        paths.chain_index = valid.numpy().astype("int64")
         return paths
 
+    @staticmethod
+    def _build_paths(scene: Scene, end_points: EndPoints,
+                     synthetic_array: bool, paths_buffer: PathsBuffer) -> Paths:
+        """Builds the user-facing object from solved paths"""
+        return Paths(
+            scene,
+            end_points.src_positions,
+            end_points.tgt_positions,
+            end_points.tx_velocities,
+            end_points.rx_velocities,
+            synthetic_array,
+            paths_buffer,
+            end_points.rel_ant_positions_tx,
+            end_points.rel_ant_positions_rx,
+        )

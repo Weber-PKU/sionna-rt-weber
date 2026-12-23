@@ -296,6 +296,10 @@ class PathsBuffer(PathsBufferBase):
         # Note that the buffer can be shrunk to this value using self.shrink()
         self._paths_counter = mi.UInt(0)
 
+        # Number of paths found for every source by a solver, stored or not.
+        # `None` if the solver does not count them.
+        self._num_candidates = None
+
         # Set to True for if the path is valid
         self._valid = dr.full(dr.mask_t(mi.Float), False, buffer_size)
 
@@ -347,6 +351,20 @@ class PathsBuffer(PathsBufferBase):
         :type: :py:class:`int`
         """
         return self._paths_counter
+
+    @property
+    def num_candidates(self):
+        r"""Get/set the number of paths that a candidate generator found for
+        every source, those included that did not fit into the buffer. `None`
+        if it does not count them.
+
+        :type: :py:class:`mi.UInt` | `None`
+        """
+        return self._num_candidates
+
+    @num_candidates.setter
+    def num_candidates(self, v):
+        self._num_candidates = v
 
     def advance_paths_counter(self, add_n: mi.UInt32 | int) -> None:
         """Add the given number to the paths counter. Not atomic."""
@@ -468,6 +486,7 @@ class PathsBuffer(PathsBufferBase):
             self._buffer_size,
             self._depth_dim_size,
             self._paths_counter,
+            self._num_candidates,
             self._valid,
             self._src_indices,
             self._tgt_indices,
@@ -841,6 +860,44 @@ class PathsBuffer(PathsBufferBase):
         other._paths_counter = mi.UInt(num_paths)
 
         return other
+
+    # Arrays with one entry per path, per path and depth, and those of the
+    # wedges, as named by :meth:`arrays`
+    _PER_PATH = ("_valid", "_src_indices", "_tgt_indices", "_k_tx_x",
+                 "_k_tx_y", "_k_tx_z", "_k_rx_x", "_k_rx_y", "_k_rx_z", "_a",
+                 "_tau", "_doppler")
+    _PER_DEPTH = ("_interaction_types", "_vertices_x", "_vertices_y",
+                  "_vertices_z", "_shapes", "_primitives", "_probs")
+
+    def arrays(self) -> dict:
+        r"""
+        Returns the arrays of the buffer by name, those with a depth dimension
+        flattened
+
+        This is what a function decorated with :func:`drjit.freeze` can return.
+        :meth:`from_arrays` makes a buffer of them.
+        """
+        return {**{name: getattr(self, name) for name in self._PER_PATH},
+                **{name: getattr(self, name).array for name in self._PER_DEPTH},
+                "_diffracting_wedges": self._diffracting_wedges}
+
+    @staticmethod
+    def from_arrays(arrays: dict, max_depth: int) -> "PathsBuffer":
+        # pylint: disable=protected-access
+        """Builds a buffer from what :meth:`arrays` returned"""
+        num_paths = dr.width(arrays["_valid"])
+        buffer = PathsBuffer(0, max_depth, False)
+        for name, value in arrays.items():
+            if name in PathsBuffer._PER_DEPTH:
+                shape = (num_paths, buffer.depth_dim_size)
+                value = type(getattr(buffer, name))(value, shape)
+            setattr(buffer, name, value)
+        buffer._diffraction = buffer._diffracting_wedges is not None
+        buffer._buffer_size = num_paths
+        buffer._paths_counter = mi.UInt(num_paths)
+        buffer._tensor_width_lit = num_paths*buffer.depth_dim_size
+        buffer._tensor_width = dr.opaque(mi.UInt32, buffer._tensor_width_lit)
+        return buffer
 
     def tile(self, count: int) -> "PathsBuffer":
         r"""

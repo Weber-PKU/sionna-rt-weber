@@ -1,23 +1,21 @@
-# drjit-core patch for NVIDIA driver 535 (sionna48)
+# drjit for NVIDIA drivers 535 to 559
 
-**Status:** built and tested 2026-12-19, see `RESULTS.md`. Finding: the official drjit 1.5.0 core also runs on driver 570 and 580, so the patch is only needed for driver 535 (no host keeps it now); the patched core is carried as a backward-compatible build (glibc 2.17).
-
-## Why
-
-On sionna48 (2x RTX 4090 48 GB, driver 535.309), every trace under drjit 1.5.0 aborts:
+With these drivers every trace under drjit 1.5.0 ends with
 
     New backend is missing implementation for PTX intrinsic optix.ptx.copysign.f32
 
-The OptiX compiler in driver 535 does not implement the PTX instruction `copysign`. drjit 1.5.0 emits it for every single- and double-precision `dr.copysign`; drjit 1.3.1 (sionna-rt 2.0.1) does not, so 2.0.1 runs there. Drivers 570 and newer are fine (gpu24 runs 580.178, local 610.88).
+because their OptiX compiler lacks the instruction `copysign`, which drjit 1.5.0 writes and earlier versions did not. **Drivers from 570 on do not need the patch**, so update the driver if you can.
 
-## What
+`0001-drjit-core-copysign-bitwise.patch` changes one case in `src/cuda_eval.cpp` of drjit-core: the sign is copied with two `and` and one `or` on the bits, as drjit already does in half precision. The result has the same bits.
 
-`0001-drjit-core-copysign-bitwise.patch` changes one case in drjit-core `src/cuda_eval.cpp`: `copysign` is always emitted as two `and` and one `or` on the bit pattern, the form drjit already used for half precision. The result has the same bits as the `copysign` instruction (magnitude of the first argument, sign of the second). The LLVM backend is untouched.
+## Build and use
 
-Base: drjit v1.5.0, submodule `ext/drjit-core` at `3b96411288b9938889045308654ba37d4ef24b71`.
+1. Check out drjit v1.5.0 with its submodules (`ext/drjit-core` at `3b96411`) and apply the patch in `ext/drjit-core`.
+2. Build only the core: `cmake -DCMAKE_BUILD_TYPE=Release -DDRJIT_ENABLE_PYTHON=OFF -DDRJIT_NATIVE_FLAGS=-march=haswell`, then `ninja drjit-core`. The default `-march=native` gives a library that crashes on other processors.
+3. Put `libdrjit-core.so` over the one in `site-packages/drjit/`, and keep the original. Mitsuba and the Python part of drjit stay as they are.
 
-## How it is used
+The official library also exports six symbols of its static C++ library, which mitsuba imports. If mitsuba does not load, link `eh_call.o` and `string-inst.o` of the compiler's `libstdc++.a` into the core. For old systems, build against glibc 2.17.
 
-Only `libdrjit-core.so` is rebuilt and replaced, in sionna48's own `sionna_weber` env. drjit's Python extension and mitsuba reach drjit-core through its C API, so they stay the official wheels (mitsuba 3.9.1, drjit 1.5.0). The original library is kept next to it as `libdrjit-core.so.orig`.
+## Tests
 
-This is a stopgap for one host. Upgrading sionna48's driver to 580 removes the need for it.
+With drivers 570 and 580, diffracted fields of the patched and the official library agree within -146 dB, which is rounding. The patched one writes no `copysign` any more. It has not been run on a driver of 535 to 559, as no computer with one was left when it was finished.
