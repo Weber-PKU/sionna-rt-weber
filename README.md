@@ -35,6 +35,27 @@ Clone it next to this repository and start it; its [front page](https://github.c
 
 ## Install
 
+### With an AI agent
+
+Copy this to a coding agent that can use the terminal of your computer, such as Claude Code, Codex or Cursor. It ends with a small simulation of our campus, open in your browser.
+
+```text
+Set up sionna-rt-weber and its RT viewer on this computer, and go on until I can see a simulation in my browser.
+
+1. Check that there is an NVIDIA GPU with driver 570 or later, about 10 GB of free GPU memory and 20 GB of free disk, and Python 3.12. If something is missing, tell me what, and stop.
+2. Make a new folder. Put into it, side by side: a clone of https://github.com/Weber-PKU/sionna-rt-weber, a clone of https://github.com/Weber-PKU/rt_viewer, and the unpacked campus_pku_v05.zip from the latest release of sionna-rt-weber.
+3. Make a Python environment inside this folder. Install into it the clone of sionna-rt-weber (from its folder, not from PyPI), PyTorch with CUDA, and pyyaml.
+4. Simulate a small piece of the campus. In campus_pku_v05, copy the job jobs/track/demo.json under a new name, inside the file as well. Keep only station J and the window from 3040 to 3140 ms. Start it with "python -m sionna.rt.sim start <job> --projects ../rt_projects" and follow it with "python -m sionna.rt.sim status ../rt_projects". It takes a few minutes. "python -m sionna.rt.sim doctor <project>" says in one word whether the result is sound.
+5. Start the viewer: server.py in rt_viewer, with "--projects-root ../rt_projects --open". Before that, set RTV_ENGINE_PYTHON to the Python of the environment, so that the page can simulate too.
+
+At the end, tell me the address of the page, how to start it again tomorrow, and three things to try in it.
+If a step fails, read the README of both repositories and the manual in sionna-rt-weber/doc/source/simulation. Do not change their code. Ask me before you install or change anything outside the new folder.
+```
+
+For the time after that, [`skills/sionna-rt-simulate`](skills/sionna-rt-simulate/SKILL.md) teaches an agent to write jobs, run them and read the results, and the viewer writes a page with which an agent can supervise a long run.
+
+### By hand
+
 You need Python 3.12 and an NVIDIA GPU with driver 570 or later ([older drivers](weber/drjit/README.md)).
 
 ```bash
