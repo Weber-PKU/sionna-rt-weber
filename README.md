@@ -8,13 +8,25 @@ Radio channels from a 3D model of a place: for users who stand still, and for pe
 
 *Left: one reflection at three moments. Its point slides along the wall, and is computed rather than searched. Right: rays are launched every 10 ms to find new paths; every known path is solved every 1 ms.*
 
-## What it does
+## Key features
 
-- **It follows paths through time.** Launching rays at every millisecond would be too slow, and paths would flicker as rays happen to hit or miss. Here rays only discover paths; from then on each one is computed exactly at every step. → [How it works](doc/source/simulation/how_it_works.md)
-- **It diffracts correctly.** At a metal corner the field agrees with theory within -42 dB, against -19.5 dB in upstream 2.2.1. Behind the edges of a tree trunk upstream finds no path at all. → [What this build changes](weber/PATCHES.md)
-- **It lets you choose antennas later.** Paths are traced between ideal antennas, and any panel, polarisation, orientation and frequency grid is put on afterwards. → [Export](doc/source/simulation/export.md)
-- **It checks itself.** A job is checked before it starts, a run goes on by itself after a crash, and samples of a finished run are solved again and compared with what was stored. A command called the doctor says at any time, in one word, whether all is well. → [On a server](doc/source/simulation/server.md)
-- **It reaches users where they are:** in the street, on a floor of a building, in a car. Walls, windows, tree crowns, glass shelters and moving bodies stand in the way, with a source for every material value. → [Propagation](doc/source/simulation/propagation.md)
+- **Paths followed every millisecond.** Rays look for new paths every 10 ms; every known path is computed exactly at each 1 ms step, so no path flickers as rays happen to hit or miss. → [How it works](doc/source/simulation/how_it_works.md)
+- **Diffraction you can trust.** Errors of Sionna RT at edges are fixed and checked against exact solutions. → [The table below](#fixed-in-the-ray-tracer)
+- **Trace once, choose antennas later.** Any panel, polarisation, orientation and frequency grid is put on afterwards, without tracing again. → [Export](doc/source/simulation/export.md)
+- **Users where they really are:** in the street, on a floor of a building, in a car, among trees and moving people. Every material value has a source. → [Propagation](doc/source/simulation/propagation.md)
+- **Made for long runs.** Several GPUs, going on after a crash, and a check of every finished run against a fresh solution. → [On a server](doc/source/simulation/server.md)
+- **All of it on screen.** Set up, run, inspect and export in the RT viewer. → [Work on screen](#work-on-screen-the-rt-viewer)
+
+### Fixed in the ray tracer
+
+| In Sionna RT 2.2.1 | In this build | Fix |
+|---|---|---|
+| The diffracted field is wrong at edges, with jumps of up to 8 dB | Error at a metal corner -42 dB instead of -19.5 dB | [PR #97](https://github.com/NVlabs/sionna-rt/pull/97) |
+| No diffracted path behind edges wider than 90°, such as those of a tree trunk | Found for 120 of 120 test receivers instead of none | [PR #90](https://github.com/NVlabs/sionna-rt/pull/90) |
+| Paths can get lost without a warning, up to 1.4 % of them in our test | None is lost to table collisions, and a launch that did not fit its buffer is repeated | this build |
+| GPU code is compiled again when the number of paths changes | Not any more; a run with many launches took 6 % less time | [PR #103](https://github.com/NVlabs/sionna-rt/pull/103) |
+
+The pull requests are the work of their authors and were not merged upstream when this build was made. Details and tests: [What this build changes](weber/PATCHES.md).
 
 The release comes with [a full example](doc/source/simulation/moving.md#a-full-example-the-campus): a campus with trees, and with people, bicycles and cars on the move. The manual also shows how to set up [a place of your own](doc/source/simulation/site.md).
 
@@ -31,7 +43,7 @@ The [RT viewer](https://github.com/Weber-PKU/rt_viewer) is the graphical side of
 
 ![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.1/screenshots/simulation.png)
 
-Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.0.0 goes with this build.
+Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.0.0 or later goes with this build.
 
 ## Install
 
