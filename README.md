@@ -2,7 +2,7 @@
 
 Radio channels from a 3D model of a place: for users who stand still, and for people, cyclists and cars that move. This is a build of [NVlabs/sionna-rt](https://github.com/NVlabs/sionna-rt) 2.2.1 with a complete simulation engine, `sionna.rt.sim`. You describe what you want in a job file, run it on one GPU or several, and get every propagation path. Antennas, frequencies and time steps are chosen afterwards, without tracing again.
 
-**[Read the manual](doc/source/simulation/index.md)**, or begin with a [first result in five minutes](doc/source/simulation/start.md).
+**[Read the manual](doc/source/simulation/index.md)**, begin with a [first result in five minutes](doc/source/simulation/start.md), or work on screen with the **[RT viewer](https://github.com/Weber-PKU/rt_viewer)**.
 
 ![A path is followed by solving, not by searching](doc/source/simulation/figures/launch_and_solve.png)
 
@@ -17,6 +17,21 @@ Radio channels from a 3D model of a place: for users who stand still, and for pe
 - **It reaches users where they are:** in the street, on a floor of a building, in a car. Walls, windows, tree crowns, glass shelters and moving bodies stand in the way, with a source for every material value. → [Propagation](doc/source/simulation/propagation.md)
 
 The release comes with [a full example](doc/source/simulation/moving.md#a-full-example-the-campus): a campus with trees, and with people, bicycles and cars on the move. The manual also shows how to set up [a place of your own](doc/source/simulation/site.md).
+
+## Work on screen: the RT viewer
+
+The [RT viewer](https://github.com/Weber-PKU/rt_viewer) is the graphical side of this engine: a local web page that sets up simulations, runs them and shows what they found. The engine does the work, so the same simulations also run by command line and from Python.
+
+![A user on the third floor of a building, with the paths that reach them and the channel they make](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.0/screenshots/indoors.png)
+
+- **Set up and run.** Place stations and users on a map, in the street, on a floor or in a car. See time and disk before you start, then run on this computer or on a server, and watch, pause, resume and fetch.
+- **Look into a result.** See the paths of a link at any millisecond, with its channel, delays, angles and polarisation. Change the antennas or switch a mechanism off, and all of it follows.
+- **See the place.** The same moment in daylight, with trees, people and cars.
+- **Export** channels for the links and times you choose.
+
+![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.0/screenshots/simulation.png)
+
+Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.0.0 goes with this build.
 
 ## Install
 
@@ -44,7 +59,7 @@ H = run.channel(link=0)              # [frequency, user port, station port]
 
 Use an environment of its own, because this package takes the place of `sionna-rt`. Everything of upstream still works; see [its README](README_upstream.md).
 
-Runs can be looked at in the [RT viewer](https://github.com/Weber-PKU/rt_viewer).
+To look at the run in the viewer, make it a project first: `python -m sionna.rt.sim pack first_project --run first`.
 
 ## Where things are
 
@@ -63,4 +78,4 @@ Runs can be looked at in the [RT viewer](https://github.com/Weber-PKU/rt_viewer)
 | `v2.2.1-weber.<n>` | the builds; `pip wheel --no-deps .` makes a wheel from any of them |
 | `main` | upstream, for comparison |
 
-License: Apache-2.0, as upstream.
+License: Apache-2.0, as upstream. Building outlines in the pictures: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.

@@ -19,6 +19,7 @@ H = run.channel(link=0, bs={"num_rows": 8, "num_cols": 8})
 | a first result in five minutes | [Start](start.md) |
 | channels of users at fixed places | [A still scene](still.md) |
 | channels that change as things move | [A moving scene](moving.md) |
+| to do all this on screen instead | the [RT viewer](https://github.com/Weber-PKU/rt_viewer) |
 | to understand what it does, and what to trust | [How it works](how_it_works.md) |
 
 ## When you know your way
