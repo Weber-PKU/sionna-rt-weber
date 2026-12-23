@@ -4,9 +4,9 @@ Radio channels from a 3D model of a place: for users who stand still, and for pe
 
 **[Read the manual](doc/source/simulation/index.md)**, begin with a [first result in five minutes](doc/source/simulation/start.md), or work on screen with the **[RT viewer](https://github.com/Weber-PKU/rt_viewer)**.
 
-[![The film: a street turns into its paths, 100 seconds with sound](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/main/screenshots/film.jpg)](https://github.com/Weber-PKU/rt_viewer/releases/download/v2.1.1/rt_viewer_film.mp4)
+https://github.com/user-attachments/assets/06b0ad4c-65eb-434c-8db0-804e51b207b6
 
-*[The film](https://github.com/Weber-PKU/rt_viewer/releases/download/v2.1.1/rt_viewer_film.mp4): what the engine and the viewer do, in 100 seconds (46 MB, with sound; the link downloads it).*
+*What the engine and the viewer do, in 100 seconds with sound. In full quality: [1080p, 46 MB](https://github.com/Weber-PKU/rt_viewer/releases/download/v2.1.1/rt_viewer_film.mp4).*
 
 ![A path is followed by solving, not by searching](doc/source/simulation/figures/launch_and_solve.png)
 
