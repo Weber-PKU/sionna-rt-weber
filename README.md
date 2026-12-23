@@ -22,14 +22,14 @@ The release comes with [a full example](doc/source/simulation/moving.md#a-full-e
 
 The [RT viewer](https://github.com/Weber-PKU/rt_viewer) is the graphical side of this engine: a local web page that sets up simulations, runs them and shows what they found. The engine does the work, so the same simulations also run by command line and from Python.
 
-![A user on the third floor of a building, with the paths that reach them and the channel they make](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.0/screenshots/indoors.png)
+![A user on the third floor of a building, with the paths that reach them and the channel they make](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.1/screenshots/indoors.png)
 
 - **Set up and run.** Place stations and users on a map, in the street, on a floor or in a car. See time and disk before you start, then run on this computer or on a server, and watch, pause, resume and fetch.
 - **Look into a result.** See the paths of a link at any millisecond, with its channel, delays, angles and polarisation. Change the antennas or switch a mechanism off, and all of it follows.
 - **See the place.** The same moment in daylight, with trees, people and cars.
 - **Export** channels for the links and times you choose.
 
-![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.0/screenshots/simulation.png)
+![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.1/screenshots/simulation.png)
 
 Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.0.0 goes with this build.
 
