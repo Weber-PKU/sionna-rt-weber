@@ -224,6 +224,7 @@ def packed(tmp_path):
 
 
 def test_a_project_is_complete_and_can_be_packed_again(packed):
+    (packed / "exports/export.lock").touch()                  # stays there once anything was exported
     assert project_problems(packed) == [] and read_json(packed / ".rtviewer")["kind"] == "static"
     first = read_json(packed / "PROVENANCE.json")
     shutil.rmtree(packed / "rtlib")

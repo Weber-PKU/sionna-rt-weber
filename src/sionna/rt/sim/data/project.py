@@ -360,7 +360,7 @@ def _reader(folder: Path) -> list[str]:
 
 def _exports(folder: Path) -> list[str]:
     bad = []
-    for d in sorted(folder.iterdir()) if folder.is_dir() else []:
+    for d in sorted(d for d in folder.iterdir() if d.is_dir()) if folder.is_dir() else []:         # beside them lies the lock of whoever starts one
         record = read_json(d / "export.json")
         if record is None:
             bad.append(f"exports/{d.name} has no export.json")
