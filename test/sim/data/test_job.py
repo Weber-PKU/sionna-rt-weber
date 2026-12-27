@@ -415,7 +415,8 @@ def test_names_of_sites_and_misspelt_fields_of_stations(site):
 
 
 @pytest.mark.parametrize("change", [{"lawn_ground": {"model": {"table": {"low": [4, 0.01]}}}}, {"brick_wall": {"model": {"law": [1, 2]}}}, {"brick_wall": {"model": {"itu": "cheese"}}},
-                                    {"brick_wall": {"scattering_at": {"28": 0.3}}}])
+                                    {"brick_wall": {"scattering_at": {"28": 0.3}}}, {"brick_wall": {"scattering": {"S": 1.2}}}, {"brick_wall": {"model": {"law": [0.5, 0, 0.1, 0]}}},
+                                    {"brick_wall": {"model": {"law": [4, 0, -0.1, 0]}}}, {"brick_wall": {"thickness_m": 0, "rt_thickness_m": 0}}, {"brick_wall": {"scattering": {"S": "much"}}}])
 def test_changed_materials_that_cannot_be_used_are_named(site, change):
     said, = still(material_overrides=change).mistakes()
     assert said.startswith(f"Changed materials: the values of {next(iter(change))} cannot be used")

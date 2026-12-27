@@ -44,7 +44,7 @@ def options() -> dict:
 
 def materials(version: int) -> list[dict]:
     """The materials of a library at each of its bands: [{id, label, bands: {band id: {eps_r, sigma, thickness_m, kind, source, note, scattering: {S,
-    kind, source}}}}]. kind: measured, formula (within its range), estimated or assumed. source: a key of the answer's `material_sources`, {id: {title,
+    kind, source, whole: all that a job writes into `scattering` to keep it}}}}]. kind: measured, formula (within its range), estimated or assumed. source: a key of the answer's `material_sources`, {id: {title,
     year, where, url, read: how much of it was read}}. A glazing has the values of the sheet that stands for it."""
     library, known, out = load_library(version), evidence(version), []
     for key, rows in known["entries"].items():
@@ -54,7 +54,7 @@ def materials(version: int) -> list[dict]:
             _, eps, sigma, thickness = entry_law(library, key, ghz)
             s = scattering_at(library["entries"][key], ghz)
             bands[band["id"]] = {"eps_r": float(f"{eps:.4g}"), "sigma": float(f"{sigma:.4g}"), "thickness_m": float(f"{thickness:.4g}"), "kind": row["kind"], "source": row["source"],
-                                 "note": row.get("note", ""), "scattering": {"S": s.get("S", 0.0), "kind": row["scattering"]["kind"], "source": row["scattering"]["source"], "note": row["scattering"].get("note", "")}}
+                                 "note": row.get("note", ""), "scattering": {"S": s.get("S", 0.0), "whole": {k: v for k, v in s.items() if k != "S_range"}, "kind": row["scattering"]["kind"], "source": row["scattering"]["source"], "note": row["scattering"].get("note", "")}}
         out.append({"id": key, "label": key.replace("_", " "), "bands": bands})
     return out
 

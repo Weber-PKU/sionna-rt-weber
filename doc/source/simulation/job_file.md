@@ -31,7 +31,7 @@ Paths of files are relative to the [site folder](site.md).
 | `note` | "" |  | **Note.** What this run is for, in your words. |
 | `site` | – |  | **Site.** The site the scene belongs to; left out, the current one. |
 | `server_alias` | – |  | **Server.** Name by which ssh knows the machine that runs the job; kept with the project. |
-| `sionna_rt` | "2.2.1+weber.5" |  | **Oldest engine.** The oldest engine that may run the job: the same version of Sionna RT, and the same or a later weber number. |
+| `sionna_rt` | "2.2.1+weber.6" |  | **Oldest engine.** The oldest engine that may run the job: the same version of Sionna RT, and the same or a later weber number. |
 | `checkpoint_s` | 300 | from 10 s | **Time between safe points.** Work that a stop may lose at most, about. |
 | `progress_s` | 300 | from 1 s | **Time between summary lines.** How often a run writes down how far it is. |
 <!-- end -->

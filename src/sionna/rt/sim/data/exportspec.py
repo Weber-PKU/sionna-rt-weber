@@ -45,7 +45,7 @@ from .channel import TAU_REFS, diffuse_kinds, diffuse_mismatch, prb_centres, rbg
 from .devices import C0, ArraySpec
 from .rawpaths import path_class
 
-INTERFACE = 9                 # raised when the request, the export's files or an answer of the command line change shape
+INTERFACE = 10                # raised when the request, the export's files or an answer of the command line change shape
 CLASSES = ("los", "specular", "diffraction", "diffuse")
 DIFFUSE = ("none", "preview", "full")
 FIELDS = {"links", "t0_ms", "t1_ms", "step_ms", "channels", "paths", "freq", "diffuse", "filters", "settings", "layout",

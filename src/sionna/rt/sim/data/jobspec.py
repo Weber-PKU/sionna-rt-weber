@@ -558,8 +558,13 @@ class Job:
                 numbers = [known_at(library, name, ghz), *(d for _, d in layers)] if layers else entry_law(library, name, ghz)[1:]
                 if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in numbers):
                     raise ValueError("a value is not a number")
-                if not all(isinstance(s, dict) for s in (entry.get("scattering", {}), *entry.get("scattering_at", {}).values())):
+                scatter = (entry.get("scattering", {}), *entry.get("scattering_at", {}).values())
+                if not all(isinstance(s, dict) for s in scatter):
                     raise ValueError("scattering needs its S, pattern and so on by name")
+                if not layers and not (numbers[0] >= 1 and numbers[1] >= 0 and numbers[2] > 0):
+                    raise ValueError("the permittivity is at least 1, the conductivity not negative, and the thickness above 0")
+                if not all(0 <= s.get(k, 0) <= 1 for s in scatter for k in ("S", "K_x")):
+                    raise ValueError("S and K_x lie between 0 and 1")
             except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
                 bad.append(about(f"Changed materials: the values of {name} cannot be used ({type(e).__name__}: {e}). Write them as the library does.", "material_overrides"))
         return bad

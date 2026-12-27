@@ -10,7 +10,7 @@ The material library has values for six bands. This page lists them with their s
 | 15 and 28 GHz | Comparisons between settings, not the levels of a real place. Scattering, trees, windows and the film on car windows rest on few measurements or none. |
 | any other | Formulas are evaluated at your carrier, and tables are read between their bands. Where nothing is known, the value of the nearest frequency is kept. |
 
-`describe`, `save` and the viewer warn when a job takes values from beyond their range, and name the materials. Above 10 GHz they also say how many materials are estimates. The run goes ahead. For values of your own use `material_overrides`:
+`describe`, `save` and the viewer warn when a job takes values from beyond their range, and name the materials. Above 10 GHz they also say how many materials are estimates. The run goes ahead. For values of your own use *Materials* in the viewer, or `material_overrides`:
 
 ```json
 "material_overrides": {"lawn_ground": {"model": {"law": [15.0, -0.1, 0.035, 1.63]}}}

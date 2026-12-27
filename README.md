@@ -48,7 +48,7 @@ The [RT viewer](https://github.com/Weber-PKU/rt_viewer) is the graphical side of
 
 ![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.1/screenshots/simulation.png)
 
-Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.3.0 or later goes with this build.
+Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.4.0 or later goes with this build.
 
 ## Install
 
