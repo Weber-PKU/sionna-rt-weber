@@ -8,6 +8,7 @@ The ray tracer in this repository is [NVlabs/sionna-rt](https://github.com/NVlab
 | weber.2 | fewer kernel compilations and less memory: [PR #103](https://github.com/NVlabs/sionna-rt/pull/103) |
 | weber.3 | known chains of interactions solved without rays: `PathSolver.evaluate_chains` |
 | weber.4 | launches that lose no path to a full table, and the simulation engine |
+| weber.5 | in the simulation engine: antennas of single elements, sites with three sectors, materials for six bands; the ray tracer is that of weber.4 |
 
 Each build has a tag, `v2.2.1-weber.<n>`. Checksums of the wheels are in [`wheels_SHA256SUMS.txt`](wheels_SHA256SUMS.txt).
 

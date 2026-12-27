@@ -109,6 +109,13 @@ class RadioMaterialBase(mi.BSDF):
             raise ValueError("Color components must be in the range [0, 1]")
         self._color = (float(new_color[0]), float(new_color[1]), float(new_color[2]))
 
+    def frequency_update(self) -> None:
+        r"""
+        Called when the frequency of the scene changes. Materials whose
+        properties do not depend on it, such as an absorber, need not do
+        anything.
+        """
+
     @property
     def is_used(self) -> bool:
         r"""

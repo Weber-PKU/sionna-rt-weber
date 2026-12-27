@@ -20,11 +20,16 @@ class ArraySpec:
     vertical_spacing: float = 0.5      # in wavelengths
     horizontal_spacing: float = 0.5    # in wavelengths
     pattern: str = "iso"               # Sionna pattern name: iso, dipole, hw_dipole, tr38901
-    polarization: str = "V"            # Sionna polarization: V, H, VH, cross
+    polarization: str = "V"            # Sionna polarization: V, H, VH, cross; after the tracing also R, L, RL (antenna.py)
+
+    def __post_init__(self):
+        for k in ("num_rows", "num_cols"):                                      # NumPy's small whole numbers would overflow in products
+            if isinstance(getattr(self, k), np.integer):
+                object.__setattr__(self, k, int(getattr(self, k)))
 
     @property
     def num_slants(self) -> int:
-        return 2 if self.polarization in ("VH", "cross") else 1
+        return 2 if self.polarization in ("VH", "cross", "RL") else 1
 
     @property
     def num_ports(self) -> int:

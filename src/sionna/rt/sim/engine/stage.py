@@ -289,12 +289,13 @@ def houses_with_users(job: Job, world, also_ms=None):
 def _library(scene, version: int, overrides: dict | None) -> dict:
     """The material library with the values that a job gives some entries anew, which the scene's surfaces then have as well."""
     from ..propagation.materials import bind_materials, load_library
-    library = load_library(version)
+    library = load_library(version, overrides=overrides)
     if overrides:
-        for entry, values in overrides.items():
-            library["entries"][entry] = {**library["entries"][entry], **values}
         # new names, as Sionna needs a name of its own for every material
+        before = scene.radio_materials
         bind_materials(scene, library, {e: e for e in library["entries"]}, suffix="~override")
+        # What no surface has any more goes: with it in the scene, solving on the processor ended in an error of Dr.Jit (not on a graphics card)
+        scene.remove([name for name, material in before.items() if name in scene.radio_materials and not material.is_used])
     return library
 
 

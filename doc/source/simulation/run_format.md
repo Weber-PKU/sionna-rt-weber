@@ -28,7 +28,7 @@ A folder holds one run and is never overwritten. If the same job is started into
 
 - `job.json`: The job as it was run.
 - `run.json`: Name, note, site, scene, the `passes` that were made (such as `[1, 2]`) and the settings of each, carrier (`frequency_hz`), antennas and frequency grid (`system`), stations, number of links, engine version, commit, host, times, `complete`.
-- `stations.json`: Per station: name, position, orientation (yaw, pitch, roll), `azimuth_deg`, `downtilt_deg`, the panel, and `traced_ports` with `traced_orientation` per pass.
+- `stations.json`: Per station: name, position, orientation (yaw, pitch, roll), `azimuth_deg`, `downtilt_deg`, the panel, and `traced_ports` with `traced_orientation` per pass. A sector of a site also has the name of the `site` and its number, `sector`.
 - `links.json`: Per link: `id`, `station`, `ue` (the user). A still run adds the user's `position`, `ue_orientation`, distances and, if the users file says so, whether there is line of sight. For a user inside also `building`, `floor` and `walls`. A moving run adds `tau_ref_s`, the delay from which the stored delays count.
 - `objects.json`: Per object id: name and material. In a moving run also the library entry, and for the parts of moving bodies the body. Ids are ranks of the names, so they mean the same in every run of a scene.
 - `scene/`: The radio mesh that was traced: `scene.xml` and its PLY files, bodies under `scene/agents/`.

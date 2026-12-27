@@ -17,14 +17,14 @@ from sionna.rt.sim.engine.progress import Progress
 from sionna.rt.sim.engine.run import FINISHED, _check_engine, _is_finished, run_job
 
 
-@pytest.mark.parametrize("wanted, runs", [("2.2.1+weber.3", True), ("2.2.1+weber.4", True), ("2.2.1+weber.5", False), (None, True)])
+@pytest.mark.parametrize("wanted, runs", [("2.2.1+weber.3", True), ("2.2.1+weber.4", True), ("2.2.1+weber.6", False), (None, True)])
 def test_a_job_names_the_oldest_engine_that_may_run_it(monkeypatch, wanted, runs):
-    monkeypatch.setattr(site, "engine_version", lambda: "2.2.1+weber.4")
+    monkeypatch.setattr(site, "engine_version", lambda: "2.2.1+weber.5")
     job = Job({"name": "x", **({"sionna_rt": wanted} if wanted else {})})
     if runs:
         _check_engine(job)
     else:
-        with pytest.raises(SystemExit, match="needs sionna-rt 2.2.1\\+weber.5"):
+        with pytest.raises(SystemExit, match="needs sionna-rt 2.2.1\\+weber.6"):
             _check_engine(job)
 
 

@@ -7,9 +7,22 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from sionna.rt.sim.propagation.materials import entry_law, evidence, load_library, scattering_at
+
 from . import fields, site
 from .exportspec import INTERFACE
 from .jobspec import USER_FIELDS, Job
+
+# What a new station can be. Heights: TR 38.901 Table 7.2-1; bearings and downtilt of the sites with sectors: Table 7.8-1, for 10 elements above
+# each other. The single panel looks at the ground 55 m away.
+SITE_PRESETS = [
+    {"id": "macro", "label": "Macro site, three sectors", "what": "Three panels on one mast, 120 degrees apart, each a cell of its own.", "sectors": 3, "height_m": 25.0,
+     "azimuth_deg": 30.0, "downtilt_deg": 12.0, "source": "TR 38.901 Tables 7.2-1 and 7.8-1, UMa"},
+    {"id": "micro", "label": "Street site, three sectors", "what": "The same at the height of a street lamp.", "sectors": 3, "height_m": 10.0,
+     "azimuth_deg": 30.0, "downtilt_deg": 12.0, "source": "TR 38.901 Tables 7.2-1 and 7.8-1, UMi street canyon"},
+    {"id": "panel", "label": "One panel", "what": "One cell that looks one way; behind it a user gets little.", "sectors": 1, "height_m": 10.0,
+     "azimuth_deg": 0.0, "downtilt_deg": 10.3, "source": "our choice"},
+]
 
 
 def options() -> dict:
@@ -22,10 +35,28 @@ def options() -> dict:
     trees = {"foliage": {"model": "crowns", "season": "leaf"}} if crowns.is_file() else {}
     return {"interface": INTERFACE, "site": name, "root": str(root), "scene": scene, "scene_folder": str(template.scene_xml().parent),
             "stations": [s["name"] for s in stations], "station_list": [{**s, "panel": panel} for s in stations],
-            "users_files": users_files(root, name), "worlds": [w for d in sorted((channels / "worlds").glob("*")) if (w := world(d))],
+            "site_presets": SITE_PRESETS, "bands": evidence(fields.default("library_version"))["bands"], "materials": materials(fields.default("library_version")),
+            "material_sources": evidence(fields.default("library_version"))["sources"], "users_files": users_files(root, name), "worlds": [w for d in sorted((channels / "worlds").glob("*")) if (w := world(d))],
             "buildings": buildings(template), "cars": cars(),
             "tracked": {**template.fields, **trees}, "static": {**Job.new_still("", "", scene).fields, **trees}, "fields": fields.FIELDS,
             "names": sorted({f.stem for kind in ("static", "track") for f in (root / "jobs" / kind).glob("*.json")})}
+
+
+def materials(version: int) -> list[dict]:
+    """The materials of a library at each of its bands: [{id, label, bands: {band id: {eps_r, sigma, thickness_m, kind, source, note, scattering: {S,
+    kind, source}}}}]. kind: measured, formula (within its range), estimated or assumed. source: a key of the answer's `material_sources`, {id: {title,
+    year, where, url, read: how much of it was read}}. A glazing has the values of the sheet that stands for it."""
+    library, known, out = load_library(version), evidence(version), []
+    for key, rows in known["entries"].items():
+        bands = {}
+        for band in known["bands"]:
+            row, ghz = rows[band["id"]], band["carrier_hz"] / 1e9
+            _, eps, sigma, thickness = entry_law(library, key, ghz)
+            s = scattering_at(library["entries"][key], ghz)
+            bands[band["id"]] = {"eps_r": float(f"{eps:.4g}"), "sigma": float(f"{sigma:.4g}"), "thickness_m": float(f"{thickness:.4g}"), "kind": row["kind"], "source": row["source"],
+                                 "note": row.get("note", ""), "scattering": {"S": s.get("S", 0.0), "kind": row["scattering"]["kind"], "source": row["scattering"]["source"], "note": row["scattering"].get("note", "")}}
+        out.append({"id": key, "label": key.replace("_", " "), "bands": bands})
+    return out
 
 
 def buildings(job: Job) -> list[dict]:

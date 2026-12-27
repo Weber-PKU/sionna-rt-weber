@@ -215,7 +215,6 @@ def test_moved_and_new_stations(site):
     ({"probes": "nowhere.json"}, "Users file does not exist at this site. Choose another, or make it first ("),
     ({"scene": {"version": "v9"}}, "The scene v9 does not exist at this site"),
     ({"scene": {"version": "v1", "file": "munich"}}, "Two scenes are named, a version of the site's and a file: keep one of the two. [scene.version, scene.file]"),
-    ({"system": {"carrier_hz": 60e9}, "scene": {"version": "v1"}}, "Carrier: the material tree_wood is known for 3.4 to 3.6 GHz only, not for 60 GHz. Take a carrier it is known for, or add its values to the library. [system.carrier_hz]"),
     ({"pass3": {"transmit_entries": ["shelter_glass"]}}, "transmit entry shelter_glass is not in the material library"),
     ({"pass3": {"transmit_entries": ["brick_wall"]}}, "only thin uniform sheets"),
     ({"material_overrides": {"brick_wal": {"thickness_m": 0.2}}}, "Changed materials: the library has no brick_wal. Take "),
@@ -226,10 +225,29 @@ def test_what_the_site_lacks_is_named(site, change, says):
     assert any(says in m for m in still(**change).mistakes()), still(**change).mistakes()
 
 
-def test_crowns_at_another_carrier_need_their_loss(site):
-    (site / "modeling/x/v1/rt/simple/x.xml").write_text('<scene><bsdf id="placeholder-brick_wall"/></scene>')
-    said, = still(foliage={"model": "crowns"}, system={"carrier_hz": 28e9}).mistakes()
-    assert said == "Tree crowns: “Loss per metre inside crowns” must be given for 28 GHz: the default holds from 0.8 to 7 GHz. [foliage]"
+def test_a_carrier_beyond_what_is_known_is_warned_about_and_not_refused(site):
+    far = still(system={"carrier_hz": 60e9}, library_version=3)
+    assert far.mistakes() == []
+    said, = [r for r in far.risks() if r.startswith("Carrier")]
+    assert "have no data for 60 GHz and keep those of the nearest frequency" in said and "tree_wood: as at 3.6 GHz" in said and said.endswith("[system.carrier_hz]")
+    assert not [r for r in still(library_version=3).risks() if r.startswith(("Carrier", "Tree crowns"))]
+    (site / "modeling/x/v1/rt/crowns.json").write_text('{"trees": [{"crown": {"center": [0, 0, 5], "radii": [2, 2, 3]}}]}')
+    warned = lambda ghz, **more: [r for r in still(foliage={"model": "crowns", **more}, system={"carrier_hz": ghz * 1e9}).risks() if r.startswith("Tree crowns")]
+    assert not warned(28) and not warned(60, db_per_m=3) and "from 0.8 to 28 GHz" in warned(60)[0] and "from 0.8 to 7 GHz" in warned(28, season="bare")[0]
+
+
+def test_the_library_has_its_bands_and_says_what_is_rough(site):
+    """Every scene material has a value of its own at every band; above 10 GHz the job says what is estimated."""
+    from sionna.rt.sim.propagation import materials as m
+    lib, known = m.load_library(4), m.evidence(4)
+    assert [b["id"] for b in known["bands"]] == ["2.6", "3.5", "4.9", "7", "15", "28"]
+    assert set(known["entries"]) == {k for k, e in lib["entries"].items() if not e.get("absorber")}
+    for band in known["bands"]:
+        ghz = band["carrier_hz"] / 1e9
+        assert all(m.known_at(lib, k, ghz) == ghz for k in lib["entries"])
+        assert all({"kind", "source", "scattering"} <= set(rows[band["id"]]) and {rows[band["id"]]["source"], rows[band["id"]]["scattering"]["source"]} <= set(known["sources"]) for rows in known["entries"].values())
+        said = [r for r in still(system={"carrier_hz": band["carrier_hz"]}).risks() if r.startswith("Carrier")]
+        assert len(said) == (ghz > 10) and all("estimates" in r or "assumed" in r for r in said)
 
 
 def test_sheets_of_glass_may_transmit(site):
@@ -359,3 +377,67 @@ def test_jobs_are_the_same_when_all_that_decides_the_result_agrees():
         assert job.differences(Job({**STILL, **change})) == [field] and not job.same_as(Job({**STILL, **change}))
     moving = Job(MOVING)
     assert moving.differences(Job({**MOVING, "window": {"start_ms": 0, "stop_ms": 200}})) == ["window.stop_ms"] and "world.id" in moving.differences(Job({**MOVING, "world": {**MOVING["world"], "id": "v"}}))
+
+
+# ------------------------------------------------------------------------------------------------ sites with sectors
+def test_sectors_share_the_launches_for_main_paths():
+    site = {"name": "M", "position": [1, 2, 25], "azimuth_deg": 0, "downtilt_deg": 12}
+    one, three = (Job({**MOVING, "stations": [{**site, "sectors": n}]}) for n in (1, 3))
+    once, thrice = estimate(one, 4, 1)["parts"], estimate(three, 4, 3)["parts"]
+    assert estimate(three, 4, 1)["parts"]["finding paths"] == pytest.approx(once["finding paths"])                    # told another number of stations
+    assert thrice["finding paths"] == pytest.approx(once["finding paths"]) and thrice["diffuse paths"] == pytest.approx(3 * once["diffuse paths"], rel=0.02)
+
+
+def test_a_site_with_sectors_stands_for_a_station_each():
+    job = Job({"scene": {"file": "munich"}, "points": [[0, 0, 1.5], [9, 0, 1.5]], "stations": [{"name": "M", "position": [1, 2, 25], "azimuth_deg": 150, "downtilt_deg": 12, "sectors": 3},
+                                                                                             {"name": "T", "position": [50, 0, 10], "azimuth_deg": 0, "downtilt_deg": 5}]})
+    m1, m2, m3, t = job.stations()
+    assert [s["name"] for s in (m1, m2, m3, t)] == ["M-1", "M-2", "M-3", "T"] and [(s["site"], s["sector"]) for s in (m1, m2, m3)] == [("M", 1), ("M", 2), ("M", 3)]
+    assert [round(s["azimuth_deg"]) % 360 for s in (m1, m2, m3)] == [150, 270, 30] and {tuple(s["position"]) for s in (m1, m2, m3)} == {(1, 2, 25)}
+    assert all(s["orientation"][1:] == m1["orientation"][1:] and "sectors" not in s for s in (m1, m2, m3)) and "site" not in t
+    links = job.links()
+    assert len(links) == 8 and len({l["id"] for l in links}) == 8 and [l["station"] for l in links[:4]] == ["M-1", "M-2", "M-3", "T"]
+
+
+@pytest.mark.parametrize("sectors", [2, 0, "3", True, 3.5, 3.0])
+def test_other_numbers_of_sectors_are_refused(sectors):
+    job = Job.new_still("a_run", [[0, 0, 1.5]], {"file": "munich"}, stations=[{"name": "M", "position": [1, 2, 25], "azimuth_deg": 0, "downtilt_deg": 12, "sectors": sectors}])
+    assert any("sectors must be 1 or 3" in str(m) for m in job.mistakes())
+
+
+def test_names_of_sites_and_misspelt_fields_of_stations(site):
+    macro = {"name": "M", "position": [1, 2, 25], "azimuth_deg": 0, "downtilt_deg": 12}
+    said = lambda *stations: still(probes=None, points=[[0, 0, 1.5]], stations=list(stations)).mistakes()
+    assert said({**macro, "sectors": 3}) == [] and said({**macro, "sectors": None}) == []
+    assert "The stations M and M have the same name" in said({**macro, "sectors": 3}, macro)[0]
+    assert "Station M has no field sector." in said({**macro, "sector": 3})[0]
+    assert estimate(Job({**MOVING, "stations": [{**macro, "sectors": None}]}), 4, 1)["seconds"] > 0
+
+
+@pytest.mark.parametrize("change", [{"lawn_ground": {"model": {"table": {"low": [4, 0.01]}}}}, {"brick_wall": {"model": {"law": [1, 2]}}}, {"brick_wall": {"model": {"itu": "cheese"}}},
+                                    {"brick_wall": {"scattering_at": {"28": 0.3}}}])
+def test_changed_materials_that_cannot_be_used_are_named(site, change):
+    said, = still(material_overrides=change).mistakes()
+    assert said.startswith(f"Changed materials: the values of {next(iter(change))} cannot be used")
+    fine = still(material_overrides={"lawn_ground": {"model": {"table": {"3.5": [4, 0.01], "28": [3, 1]}}}}, system={"carrier_hz": 60e9})
+    assert fine.mistakes() == [] and fine.risks()
+
+
+def test_crowns_far_from_their_data_are_warned_about_in_any_scene(site):
+    job = Job({"scene": {"file": "munich"}, "points": [[0, 0, 1.5]], "foliage": {"model": "crowns"}, "system": {"carrier_hz": 60e9}})
+    assert any(r.startswith("Tree crowns") for r in job.risks())
+
+
+def test_a_moved_site_keeps_nothing_that_held_at_its_old_place(site):
+    """The users file knows the sectors where the site stood before."""
+    file = site / "sectors.json"
+    user = {"id": 0, "ue": 0, "ue_seed": 0, "position": [10, 0, 1.5], "los": True, "d2d_m": 10.0, "d3d_m": 13.0}
+    file.write_text(json.dumps({"base_stations": [], "probes": [{**user, "id": k, "station": f"M-{k + 1}"} for k in range(3)]}))
+    job = still(probes="sectors.json", stations=[{"name": "M", "position": [100, 0, 25], "azimuth_deg": 0, "downtilt_deg": 12, "sectors": 3}])
+    assert [(l["station"], l["los"], round(l["d2d_m"])) for l in job.links()] == [(f"M-{k}", None, 90) for k in (1, 2, 3)]
+
+
+def test_two_plain_stations_at_one_point_share_launches_in_the_estimate(site):
+    at = lambda *places: Job({**MOVING, "stations": [{"name": f"S{k}", "position": list(p), "azimuth_deg": 0, "downtilt_deg": 5} for k, p in enumerate(places)]})
+    launches = lambda job: estimate(job, 4, 2)["parts"]["finding paths"]
+    assert launches(at([0, 0, 10], [0, 0, 10])) == pytest.approx(launches(at([0, 0, 10], [5, 0, 10])) / 2)

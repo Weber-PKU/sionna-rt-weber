@@ -28,12 +28,14 @@ H = run.channel(link=0, bs={"num_rows": 8, "num_cols": 8})
 |---|---|
 | Which settings, and which are risky? | [Parameters](parameters.md) |
 | How do walls, glass, trees and bodies act on a path? | [Propagation](propagation.md) |
+| What are walls, ground, glass and trees made of at 2.6 to 28 GHz, and how is it known? | [Materials by band](materials.md) |
 | How do I put users into buildings and cars, or add a car of my own? | [Assets](assets.md) |
 | How do I simulate a place of my own? | [A site](site.md) |
 | How do I run it on a server with nobody watching? | [Server](server.md) |
 | How do I hand it to an AI agent? | [Server](server.md#let-an-ai-agent-supervise-it) |
 | What can a job file hold? | [Job file](job_file.md) |
 | What is in a run, a project, an export? | [Run](run_format.md), [Project](project.md), [Export](export.md) |
+| Which antennas can I put on, at stations and users? | [Antennas](antennas.md) |
 | Which commands and functions are there? | [Command line](command_line.md), [Reference](reference.md) |
 | What did we learn the hard way? | [Lessons](lessons.md) |
 | How is it built, and how do I build on it? | [For developers](developing.md) |
@@ -58,12 +60,14 @@ moving
 how_it_works
 parameters
 propagation
+materials
 assets
 site
 server
 job_file
 run_format
 project
+antennas
 export
 command_line
 reference

@@ -6,6 +6,7 @@
 A page marks such a part with two comments, and everything between them is replaced:
     <!-- generated: fields pass1 -->       every field whose path begins with pass1
     <!-- generated: ranges -->             every field with a recommended range or a risky value
+    <!-- generated: materials -->          the values of every material at every band, how they are known, and their sources
     <!-- generated: commands -->           the help of the command line
     <!-- generated: api Run paths channel -->         signature and docstring of a name of sionna.rt.sim, or with its module (check.check_run,
                                                       supervise.judge, steer.start)
@@ -67,6 +68,30 @@ def ranges_table() -> str:
     return "\n".join(lines)
 
 
+def materials() -> str:
+    from sionna.rt.sim.data.fields import default
+    from sionna.rt.sim.data.options import materials as listed
+    from sionna.rt.sim.propagation.materials import evidence
+    known = evidence(default("library_version"))
+    bands, mark = known["bands"], {"formula": "", "measured": "", "estimated": " *e*", "assumed": " *a*"}
+    lines = ["Permittivity, and conductivity in S/m:", "", "| Material | " + " | ".join(b["label"] for b in bands) + " | Source |", "|---|" + "---|" * (len(bands) + 1)]
+    rows = listed(default("library_version"))
+    of = lambda m, what: ", ".join(k for k in dict.fromkeys(what(m["bands"][b["id"]]) for b in bands))
+    for m in rows:
+        cells = [f"{x['eps_r']:.3g} / {x['sigma']:.2g}{mark[x['kind']]}" for x in (m["bands"][b["id"]] for b in bands)]
+        lines.append(f"| `{m['id']}` | {' | '.join(cells)} | {of(m, lambda x: x['source'])} |")
+    lines += ["", "Scattering coefficient, for materials that scatter:", "", "| Material | " + " | ".join(b["label"] for b in bands) + " | Source |", "|---|" + "---|" * (len(bands) + 1)]
+    for m in rows:
+        cells = [x["scattering"] for x in (m["bands"][b["id"]] for b in bands)]
+        if any(s["S"] for s in cells):
+            lines.append(f"| `{m['id']}` | {' | '.join(f'{s['S']:g}{mark[s['kind']]}' for s in cells)} | {of(m, lambda x: x['scattering']['source'])} |")
+    lines += ["", "Sources:", ""]
+    for k, s in known["sources"].items():
+        read = {"full": "read in full", "table seen": "the values were read in it", "abstract only": "only its abstract was read"}[s["read"]]
+        lines.append(f'- **{k}.** {s["title"]}, {s["year"]}. {s["where"]}' + (f", <{s['url']}>" if s["url"] else "") + f" ({read}).")
+    return "\n".join(lines).rstrip()
+
+
 # ------------------------------------------------------------------------------------------------ commands and functions
 def commands() -> str:
     import os
@@ -111,7 +136,7 @@ def api(spec: str) -> str:
 
 def content(what: str) -> str:
     kind, _, rest = what.partition(" ")
-    return {"fields": lambda: fields_table(rest.split()), "ranges": ranges_table, "commands": commands, "api": lambda: api(rest)}[kind]()
+    return {"fields": lambda: fields_table(rest.split()), "ranges": ranges_table, "commands": commands, "materials": materials, "api": lambda: api(rest)}[kind]()
 
 
 def main():

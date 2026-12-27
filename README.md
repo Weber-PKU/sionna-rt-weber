@@ -16,7 +16,8 @@ https://github.com/user-attachments/assets/06b0ad4c-65eb-434c-8db0-804e51b207b6
 
 - **Paths followed every millisecond.** Rays look for new paths every 10 ms; every known path is computed exactly at each 1 ms step, so no path flickers as rays happen to hit or miss. → [How it works](doc/source/simulation/how_it_works.md)
 - **Diffraction you can trust.** Errors of Sionna RT at edges are fixed and checked against exact solutions. → [The table below](#fixed-in-the-ray-tracer)
-- **Trace once, choose antennas later.** Any panel, polarisation, orientation and frequency grid is put on afterwards, without tracing again. → [Export](doc/source/simulation/export.md)
+- **Trace once, choose antennas later.** Any panel, polarisation, orientation and frequency grid is put on afterwards, at the station and at the user, down to single elements, without tracing again. → [Antennas](doc/source/simulation/antennas.md)
+- **Sites and bands.** Stations with one or three sectors, and material values for 2.6, 3.5, 4.9, 7, 15 and 28 GHz, each with its source; the last two are rough. → [Materials by band](doc/source/simulation/materials.md)
 - **Users where they really are:** in the street, on a floor of a building, in a car, among trees and moving people. Every material value has a source. → [Propagation](doc/source/simulation/propagation.md)
 - **Made for long runs.** Several GPUs, going on after a crash, and a check of every finished run against a fresh solution. → [On a server](doc/source/simulation/server.md)
 - **All of it on screen.** Set up, run, inspect and export in the RT viewer. → [Work on screen](#work-on-screen-the-rt-viewer)
@@ -47,7 +48,7 @@ The [RT viewer](https://github.com/Weber-PKU/rt_viewer) is the graphical side of
 
 ![Setting up a simulation: a station is moved on the map, and the estimate follows](https://raw.githubusercontent.com/Weber-PKU/rt_viewer/v2.0.1/screenshots/simulation.png)
 
-Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.0.0 or later goes with this build.
+Clone it next to this repository and start it; its [front page](https://github.com/Weber-PKU/rt_viewer#start) shows how. Version 2.3.0 or later goes with this build.
 
 ## Install
 

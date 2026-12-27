@@ -164,10 +164,10 @@ Moving bodies need two decisions:
 
 ## A full example: the campus
 
-The [release v2.2.1-weber.4](https://github.com/Weber-PKU/sionna-rt-weber/releases/tag/v2.2.1-weber.4) comes with a real place: `campus_pku_v05.zip` (18 MB) is the [site folder](site.md) of a university campus with its trees, stations, moving people and cars, and jobs.
+The [release v2.2.1-weber.5](https://github.com/Weber-PKU/sionna-rt-weber/releases/tag/v2.2.1-weber.5) comes with a real place: `campus_pku_v05.zip` (18 MB) is the [site folder](site.md) of a university campus with its trees, stations, moving people and cars, and jobs.
 
 ```bash
-curl -LO https://github.com/Weber-PKU/sionna-rt-weber/releases/download/v2.2.1-weber.4/campus_pku_v05.zip
+curl -LO https://github.com/Weber-PKU/sionna-rt-weber/releases/download/v2.2.1-weber.5/campus_pku_v05.zip
 python -m zipfile -e campus_pku_v05.zip .
 ```
 

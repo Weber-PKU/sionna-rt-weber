@@ -28,6 +28,7 @@ from .users import random_orientation
 
 SIONNA_SCENES = site.CODE.parent / "scenes"
 STATION_FIELDS = ("position", "azimuth_deg", "downtilt_deg")
+SECTORS = (1, 3)                       # what a station may have; each looks 360 / sectors degrees further than the one before
 USER_FIELDS = {"id", "ue", "ue_seed", "station", "position"}            # what each row of a users file needs
 # What each pass is made for: without any of these switched on, its launches find nothing, for the reason said
 FINDS = {1: (("los", "specular_reflection", "diffraction"), "Line of sight, specular reflection and diffraction are off, so the launches for main paths find nothing"),
@@ -152,18 +153,22 @@ class Job:
 
     # -------------------------------------------------------------------------------------------- who and where
     def stations(self) -> list[dict]:
-        """The stations that transmit: [{name, position, orientation, azimuth_deg, downtilt_deg}], orientation in rad."""
+        """The stations that transmit: [{name, position, orientation, azimuth_deg, downtilt_deg}], orientation in rad. One with sectors stands here as
+        one station for each of them, <name>-1 and so on, with its name as `site` and the number as `sector`."""
         chosen = self["stations"]
         plan = {} if self["scene.file"] else {b["name"]: b for b in self._layout()}
         out = []
         for s in plan if chosen is None else [chosen] if isinstance(chosen, str) else chosen:
             own = s if isinstance(s, dict) else {"name": s}
+            strange = sorted(set(own) - {"name", *STATION_FIELDS, "sectors", "orientation", "panel"})               # the last two as `sim options` lists them
+            if strange:
+                raise JobError(f"Station {own.get('name')} has no field {either(strange)}. Take {either(['name', *STATION_FIELDS, 'sectors'])}.")
             base = plan.get(own.get("name"))
             lacking = [k for k in STATION_FIELDS if k not in own] if base is None else []
             if lacking:
                 raise JobError(f"Station {own.get('name')} is not one of the site's" + (f". A new one needs {' and '.join(lacking)} as well." if isinstance(s, dict) else
                                f" ({', '.join(plan)}). Take one of them, or give the new one with its position, azimuth_deg and downtilt_deg."))
-            out.append(_station({**(base or {}), **own}, turned=base is None or bool({"azimuth_deg", "downtilt_deg"} & set(own))))
+            out += _sectors(_station({**(base or {}), **own}, turned=base is None or bool({"azimuth_deg", "downtilt_deg"} & set(own))))
         return out
 
     def _layout(self) -> list[dict]:
@@ -202,7 +207,7 @@ class Job:
                 for u, p in enumerate(_point(p, houses) for p in self["points"]) for s, b in enumerate(stations)]
 
     def _from_file(self, stations: list) -> list[dict]:
-        """The users of the probes file, thinned as the job asks. A station the file does not know gets every user of the file."""
+        """The users of the probes file, thinned as the job asks. A station the file does not know gets every user of the file, a sector those of its site."""
         file = json.loads((self.root / self["probes"]).read_text(encoding="utf-8"))
         lacking = USER_FIELDS - set(file["probes"][0])
         if lacking:
@@ -211,11 +216,12 @@ class Job:
         free, out = max(p["id"] for p in file["probes"]) + 1, []
         for b in stations:
             own = [p for p in file["probes"] if p["station"] == b["name"]]
-            if not own:                                                         # a new station: the file's users, new link ids
-                users = {tuple(p["position"]): p for p in file["probes"]}.values()
+            if not own:                                                         # a new station: the file's users, new link ids. A sector has those of its site
+                of_site = [p for p in file["probes"] if p["station"] == b.get("site")]
+                users = {tuple(p["position"]): p for p in of_site or file["probes"]}.values()
                 own = [{**p, "id": free + k} for k, p in enumerate(users)]
                 free += len(own)
-            if b["name"] in moved or own[0]["station"] != b["name"]:            # what the file says of the old place does not hold
+            if b["name"] in moved or b.get("site") in moved or own[0]["station"] != b["name"]:            # what the file says of the old place does not hold
                 own = [{**p, "station": b["name"], "los": None, "d2d_m": None, "d3d_m": None} for p in own]
             out += self._thinned(own)
         return out
@@ -259,7 +265,7 @@ class Job:
             diffuse = [about("Diffuse scattering: the surfaces of a scene of Sionna keep their own materials, which do not scatter, so it finds nothing. Switch it off.", "pass2")]
         elif self.trace(2) and not mirrors:
             diffuse = self._all_scatter()
-        return fields.risks(self.fields, self.scope, apart_from=() if mirrors else ("pass2.specular_suffixes",)) + diffuse + self._behind_glass()
+        return fields.risks(self.fields, self.scope, apart_from=() if mirrors else ("pass2.specular_suffixes",)) + self._borrowed() + diffuse + self._behind_glass()
 
     def _behind_glass(self) -> list[str]:
         """Users in a car are reached through its windows only, in the third pass."""
@@ -455,6 +461,20 @@ class Job:
         return self._materials(xml) if xml.exists() else [about(f"The scene {version} does not exist at this site with this mesh detail, street furniture and variant of the meshes. "
                                                                 f"Choose others, or export it first ({xml}).", "scene.version", "scene.detail", "scene.clutter", "scene.rt_dir")]
 
+    def _estimated(self, used: set, carrier: float, entries: dict) -> str:
+        """What of these materials is not measured near the carrier, by the band of the library that is nearest; "" up to 10 GHz, where it is little."""
+        from sionna.rt.sim.propagation.materials import evidence, scattering_at
+        known = evidence(self["library_version"])
+        if not known or carrier <= 10:
+            return ""
+        band = min(known["bands"], key=lambda b: abs(math.log(b["carrier_hz"] / 1e9 / carrier)))["id"]
+        changed, rows = self["material_overrides"] or {}, {k: known["entries"][k][band] for k in sorted(used) if k in known["entries"]}
+        values = [k for k, r in rows.items() if r["kind"] == "estimated" and "model" not in changed.get(k, {})]
+        scatter = [k for k, r in rows.items() if r["scattering"]["kind"] != "measured" and scattering_at(entries[k], carrier).get("S") and not {"scattering", "scattering_at"} & set(changed.get(k, {}))]
+        parts = [f"{len(values)} of {len(rows)} materials are estimates"] * bool(values)
+        parts += [f"the scattering of {len(scatter)} is assumed, not measured"] * bool(scatter and self.trace(2))
+        return " and ".join(parts)
+
     def _modifiers(self) -> list[str]:
         """What stops the tree crowns, or anything else that weakens paths, from being set up."""
         from sionna.rt.sim.propagation import make_modifiers
@@ -475,38 +495,73 @@ class Job:
             return own if own.exists() else Path(self["scene.file"])
         return scene_file(self.fields["scene"], self.site(), self.root)
 
-    def _materials(self, xml: Path) -> list[str]:
-        """Materials of the scene and of the moving bodies that the library lacks or does not know at the job's carrier."""
+    def _used_materials(self, xml: Path) -> set:
+        """The entries of the library that the scene and the bodies that may move in it are made of."""
         import re
+        used = set(re.findall(r"placeholder-(\w+)", xml.read_text(encoding="utf-8", errors="replace")))
+        return used | (_body_materials() if self.moving and self["world.kind"] == "generated" else set())
 
+    def _materials(self, xml: Path) -> list[str]:
+        """Materials of the scene and of the moving bodies that the library lacks."""
         from sionna.rt.sim.propagation.materials import load_library
         try:
             entries = load_library(self["library_version"])["entries"]
         except (OSError, TypeError, ValueError) as e:
             return [about(f"Material library: version {self['library_version']} cannot be read ({e}). Take another one.", "library_version")]
-        used = set(re.findall(r"placeholder-(\w+)", xml.read_text(encoding="utf-8", errors="replace")))
-        if self.moving and self["world.kind"] == "generated":
-            used |= _body_materials()
+        used = self._used_materials(xml)
         bad = self._overrides(entries)
         bad += [about(f"Material library: version {self['library_version']} does not have {k}, which the scene uses. Take another version, or add the material.", "library_version")
                 for k in sorted(used - set(entries))]
-        carrier = self["system.carrier_hz"] / 1e9
-        for k in sorted(used & set(entries)) if not bad else []:
-            low, high = {**entries[k], **(self["material_overrides"] or {}).get(k, {})}["model"].get("validity_ghz") or (0, math.inf)
-            if not low <= carrier <= high:
-                known = f"{low:g} GHz" if low == high else f"{low:g} to {high:g} GHz"
-                bad.append(about(f"Carrier: the material {k} is known for {known} only, not for {carrier:g} GHz. Take a carrier it is known for, or add its values to the library.",
-                                 "system.carrier_hz"))
         return bad
+
+    def _borrowed(self) -> list[str]:
+        """Materials of the scene and the bodies whose values at the job's carrier are those of another frequency, because nothing is known for it."""
+        from sionna.rt.sim.propagation.materials import known_at, load_library
+        carrier, from_, notes = self["system.carrier_hz"] / 1e9, {}, []
+        if self["foliage"] and self["foliage.db_per_m"] is None:
+            from sionna.rt.sim.propagation.foliage import BAND_HZ
+            low, high = BAND_HZ[self["foliage.season"]]
+            if not low <= self["system.carrier_hz"] <= high:
+                notes = [about(f"Tree crowns: their loss was measured from {low / 1e9:g} to {high / 1e9:g} GHz, and that is used at {carrier:g} GHz as well. Give a value of your own if you have one.",
+                               "foliage.db_per_m", "system.carrier_hz")]
+        if self["scene.file"]:
+            return notes
+        try:
+            library = load_library(self["library_version"], overrides=self["material_overrides"])
+            used = self._used_materials(self.scene_xml()) & set(library["entries"])
+        except (OSError, TypeError, ValueError, site.SiteError):                                    # mistakes() says what is wrong
+            return notes
+        used = {k for k in used if not library["entries"][k].get("absorber")}
+        for k in sorted(used):
+            if (near := known_at(library, k, carrier)) != carrier:
+                from_.setdefault(f"{near:.3g}", []).append(k)
+        if not from_:
+            rough = self._estimated(used, carrier, library["entries"])
+            return ([about(f"Carrier: at {carrier:g} GHz {rough}. Compare settings with such a run, and do not take its levels as those of a real place.", "system.carrier_hz")] if rough else []) + notes
+        listed = "; ".join(f"{', '.join(names)}: as at {near} GHz" for near, names in sorted(from_.items(), key=lambda x: float(x[0])))
+        return [about(f"Carrier: {sum(map(len, from_.values()))} of {len(used)} materials have no data for {carrier:g} GHz and keep those of the nearest frequency ({listed}).", "system.carrier_hz"), *notes]
 
     def _overrides(self, entries: dict) -> list[str]:
         """Materials given anew must be in the library, by properties that it knows: others would change nothing, and nobody would notice."""
+        from sionna.rt.sim.propagation.materials import entry_law, known_at, load_library
         properties, bad = {k for e in entries.values() for k in e}, []
         for name, values in (self["material_overrides"] or {}).items():
             unknown = [name] if name not in entries else [k for k in values if k not in properties] if isinstance(values, dict) else [str(values)]
             if unknown:
                 there = sorted(entries) if name not in entries else sorted(properties)
                 bad.append(about(f"Changed materials: {'the library has no' if name not in entries else f'{name} has no property'} {either(unknown)}. Take {either(there)}.", "material_overrides"))
+                continue
+            try:
+                library, ghz = load_library(self["library_version"], overrides={name: values}), self["system.carrier_hz"] / 1e9
+                entry = library["entries"][name]
+                layers = entry["model"].get("layers")                                     # finding their sheet takes seconds, which a page does not have
+                numbers = [known_at(library, name, ghz), *(d for _, d in layers)] if layers else entry_law(library, name, ghz)[1:]
+                if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in numbers):
+                    raise ValueError("a value is not a number")
+                if not all(isinstance(s, dict) for s in (entry.get("scattering", {}), *entry.get("scattering_at", {}).values())):
+                    raise ValueError("scattering needs its S, pattern and so on by name")
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
+                bad.append(about(f"Changed materials: the values of {name} cannot be used ({type(e).__name__}: {e}). Write them as the library does.", "material_overrides"))
         return bad
 
     def _places(self) -> list[str]:
@@ -515,7 +570,7 @@ class Job:
             stations = self.stations()
         except JobError as e:
             return [about(str(e), "stations")]
-        bad = _names_of_stations([s["name"] for s in stations]) + [
+        bad = _names_of_stations([s["name"] for s in stations] + list(dict.fromkeys(s["site"] for s in stations if "site" in s))) + [
             about(f"Station {s['name']}: give its place as [x, y, z] in metres.", "stations") for s in stations if not _is_position(s["position"])]
         if bad:
             return bad
@@ -602,7 +657,21 @@ def _station(b: dict, turned: bool = False) -> dict:
     else:
         turn = [float(x) for x in b["orientation"]]
     position = np.asarray(b["position"]).tolist()
-    return {"name": b["name"], "position": position, "orientation": turn, "azimuth_deg": math.degrees(turn[0]), "downtilt_deg": math.degrees(turn[1])}
+    return {"name": b["name"], "position": position, "orientation": turn, "azimuth_deg": math.degrees(turn[0]), "downtilt_deg": math.degrees(turn[1]),
+            **({"sectors": b["sectors"]} if b.get("sectors") is not None else {})}
+
+
+def _sectors(station: dict) -> list[dict]:
+    """A station record as one for each of its sectors. They stand at one point, so the same paths lead to all of them."""
+    count = station.pop("sectors", 1)
+    if type(count) is not int or count not in SECTORS:
+        raise JobError(f"Station {station['name']}: sectors must be {either(SECTORS)}, not {count!r}.")
+    if count == 1:
+        return [station]
+    yaw, *rest = station["orientation"]
+    turns = [math.remainder(yaw + 2 * math.pi * k / count, 2 * math.pi) for k in range(count)]
+    return [{**station, "name": f"{station['name']}-{k + 1}", "orientation": [turn, *rest], "azimuth_deg": math.degrees(turn), "site": station["name"], "sector": k + 1}
+            for k, turn in enumerate(turns)]
 
 
 def _is_indoors(p) -> bool:

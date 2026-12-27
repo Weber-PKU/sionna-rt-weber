@@ -62,14 +62,15 @@ class Resolver:
 
 
 class DiffuseSolver:
-    """The diffuse paths of a run's links at any solved time, for isotropic station ports of one polarisation."""
+    """The diffuse paths of a run's links at any solved time, for isotropic station ports of any linear polarisation."""
 
-    def __init__(self, run, antenna: ArraySpec, keep=None):
+    def __init__(self, run, keep=None):
         """keep: function (types, objects) -> mask of the paths wanted, or None for all."""
-        self.antenna, self.keep, self.resolver, self._wanted = antenna, keep, Resolver(run), {}
+        self.keep, self.resolver, self._wanted, self._chains = keep, Resolver(run), {}, {}
 
-    def ports(self, orientation) -> Ports:
-        return Ports(self.antenna, np.asarray(orientation, float))
+    @staticmethod
+    def ports(polarization: str, orientation) -> Ports:
+        return Ports(ArraySpec(pattern="iso", polarization=polarization), np.asarray(orientation, float))
 
     def _chosen(self, station: str, stored: dict) -> np.ndarray:
         """Mask of the wanted chains of a station."""
@@ -78,11 +79,13 @@ class DiffuseSolver:
             self._wanted = {station: np.ones(len(stored["ue"]), bool) if mask is None else mask}
         return self._wanted[station]
 
-    def paths(self, station: str, links: list, t, orientation) -> dict:
+    def paths(self, station: str, links: list, t, polarization: str, orientation) -> dict:
         """link id -> Paths at the time t (ms), for links whose users are present then."""
-        stored, solved = self.resolver.run.store.chains(station, DIFFUSE_PASS), self.resolver.table(station, DIFFUSE_PASS)[1]
+        if station not in self._chains:                                         # of one station at a time, for all kinds and times
+            self._chains = {station: self.resolver.run.store.chains(station, DIFFUSE_PASS)}
+        stored, solved = self._chains[station], self.resolver.table(station, DIFFUSE_PASS)[1]
         chains = np.nonzero(solved.diffuse_at(t) & self._chosen(station, stored) & np.isin(stored["ue"], [l["ue"] for l in links]))[0]
-        r = self.resolver.solve_diffuse(station, chains, t, self.antenna, orientation)
+        r = self.resolver.solve_diffuse(station, chains, t, self.ports(polarization, orientation).station, orientation)
         c = r["chain"]
         found = Paths(r["a"], r["tau"], r["fd"], r["k_t"], r["k_r"], stored["types"][c], stored["objects"][c], chain=c, number=np.full(len(c), DIFFUSE_PASS))
         return {l["id"]: found.keep(stored["ue"][c] == l["ue"]) for l in links}

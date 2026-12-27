@@ -26,7 +26,7 @@ from .formats import MOVING, STILL
 from .run import Run
 
 LAYOUT = 1
-PAGES = ("run_format.md", "project.md", "export.md")
+PAGES = ("run_format.md", "project.md", "antennas.md", "export.md")
 MANUAL = "https://github.com/Weber-PKU/sionna-rt-weber/blob/weber/main/doc/source/simulation"
 KINDS = {STILL: "static", MOVING: "tracked"}
 REQUIRED = {".rtviewer", "README.md", "CHECK.md", "PROVENANCE.json", "job.json", "code", "docs", "exports", "rtlib", "runs"}
@@ -283,7 +283,7 @@ A ray-tracing project: {what}. {record['links']} links from stations {', '.join(
 
 - **Check:** {(record['check'] or {}).get('verdict') or 'not checked'} (CHECK.md).
 - **Scene:** {where}.
-- **Antennas as run:** {panel['num_rows']} x {panel['num_cols']} {panel['pattern']}, {panel['polarization']}; user {info['system']['ue']['polarization']}.
+- **Antennas as run:** {panel['num_rows']} x {panel['num_cols']} {panel['pattern']}, {panel['polarization']}; user {'' if (u := info['system']['ue'])['num_rows'] * u['num_cols'] == 1 else str(u['num_rows']) + ' x ' + str(u['num_cols']) + ' '}{u['polarization']}.
 - **Made with:** sionna-rt {info.get('sionna_rt')}, code {info.get('code_version')}{f", on {info['host']}" if info.get('host') else ''}.
 """
 

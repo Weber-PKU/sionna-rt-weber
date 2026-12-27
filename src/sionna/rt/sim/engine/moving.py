@@ -69,6 +69,8 @@ class MovingRun:
             self.launchers["users"] = launcher_for_users(job, stage, new_rays=job["vary_seed"])
         self.turns = Turns(job["user_launches"], job["launch_new_share"], max(1, round(PERIOD_MS / job["discovery_ms"])))
         self.links = self._links()
+        # Paths are traced without any antenna, so stations at one point, as the sectors of a site, take what one launch finds
+        self.together = _at_one_point(stage.stations)
         self.tau_ref = {link["id"]: link["tau_ref_s"] for link in self.links}
         self.steps = self._plan()
 
@@ -123,7 +125,8 @@ class MovingRun:
 
         for t in range(self.start_ms, self.stop_ms + 1, job["discovery_ms"]):
             for s in stations:
-                steps.append(Step("launch", t, s))
+                if s in self.together:
+                    steps.append(Step("launch", t, s))
                 if self.diffuse and t % job["diffuse_discovery_ms"] == 0:
                     steps.append(Step("launch diffuse", t, s))
             if "users" in self.launchers:
@@ -243,27 +246,30 @@ class MovingRun:
                 "solve": self._solve, "preview": self._solve, "store": self._store}[step.kind](step)
 
     def _launch(self, step: Step):
-        """Launches rays from one station to all users and takes the chains into its pools."""
-        t, name = step.at, self.stage.stations[step.station]["name"]
+        """Launches rays from one station to all users and takes the chains into its pools, and into those of the stations at the same point."""
+        t, names = step.at, [self.stage.stations[s]["name"] for s in self.together[step.station]]
         answers = yield [("launch", trace.number, t, step.station, 0) for trace in self.tracked]
         for trace, found in zip(self.tracked, answers):
-            pool = self.pools[name, trace.number]
-            hits, before = [], len(pool)
+            pools, hits = [self.pools[name, trace.number] for name in names], [[] for _ in names]
+            before = [len(pool) for pool in pools]
             for again in range(self.job["launch_max"] if trace.number == 1 else 1):
                 if again:
                     found, = yield [("launch", trace.number, t, step.station, again)]
-                hits.append(self._pooled(pool, found, name, t))
                 self.launches += 1
-                share = share_per_link(hits[-1]["link"], hits[-1]["power"], hits[-1]["new"])
-                if t > self.start_ms or again:                  # at the very first launch everything is new
-                    self.monitor.write(tick=t, station=name, **{"pass": trace.number}, chains=len(pool),
-                                       **({"launch": again} if again else {}), **_summary("new_share", share))
+                most = 0.0
+                for name, pool, of_station in zip(names, pools, hits):
+                    of_station.append(self._pooled(pool, found, name, t))
+                    share = share_per_link(*(of_station[-1][k] for k in ("link", "power", "new")))
+                    most = max(most, *share.values(), 0.0)
+                    if t > self.start_ms or again:                  # at the very first launch everything is new
+                        self.monitor.write(tick=t, station=name, **{"pass": trace.number}, chains=len(pool),
+                                           **({"launch": again} if again else {}), **_summary("new_share", share))
                 # what a launch finds first is what the ones before it missed
-                if max(share.values(), default=0.0) <= self.job["launch_new_share"]:
+                if most <= self.job["launch_new_share"]:
                     break
-            key = (t, name, trace.number)
-            self.launched[key] = {k: np.concatenate([h[k] for h in hits]) for k in ("chain", "link", "power")}
-            self.fresh[key[1:]] = np.arange(before, len(pool)) if t > self.start_ms else np.zeros(0, np.int64)
+            for name, pool, of_station, had in zip(names, pools, hits, before):
+                self.launched[t, name, trace.number] = {k: np.concatenate([h[k] for h in of_station]) for k in ("chain", "link", "power")}
+                self.fresh[name, trace.number] = np.arange(had, len(pool)) if t > self.start_ms else np.zeros(0, np.int64)
 
     def _launch_from_users(self, step: Step):
         """Launches rays from the users whose turn it is to all stations, and takes the chains into the pools of the first pass."""
@@ -522,6 +528,14 @@ class MovingRun:
         """Link ids of users seen from a station: links are numbered station by station, users in order."""
         first = [s["name"] for s in self.stage.stations].index(station) * len(self.stage.ue_ids)
         return first + np.searchsorted(self.stage.ue_ids, ue)
+
+
+def _at_one_point(stations: list[dict]) -> dict[int, list[int]]:
+    """The numbers of the stations at each point, by the first of them."""
+    points = {}
+    for number, station in enumerate(stations):
+        points.setdefault(tuple(np.asarray(station["position"], float).tolist()), []).append(number)
+    return {numbers[0]: numbers for numbers in points.values()}
 
 
 def _summary(name: str, share: dict) -> dict:

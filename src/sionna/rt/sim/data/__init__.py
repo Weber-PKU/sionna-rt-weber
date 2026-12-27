@@ -8,7 +8,8 @@ This folder also works on its own: a packed project carries a copy as rtlib/. It
     Jobs         jobspec.py (Job), fields.py (every field), tracing.py, estimate.py, options.py
     After a run  check.py, export.py, exportspec.py, exportlock.py, project.py, resolve.py, solved.py
     Files        rawpaths.py and pathpack.py (still scenes), trackrun.py and trackstore.py (moving scenes), users.py, files.py
-    Common       devices.py (antennas), clock.py (time steps), site.py (where the site is)
+    Antennas     devices.py (regular arrays), antenna.py (lists of elements), presets.py
+    Common       clock.py (time steps), site.py (where the site is)
 """
 from .devices import ArraySpec
 from .jobspec import Job, JobError

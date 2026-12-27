@@ -106,7 +106,8 @@ Settings that will run but give a result to be careful with.
 ```text
 Job.stations() -> list[dict]
 
-The stations that transmit: [{name, position, orientation, azimuth_deg, downtilt_deg}], orientation in rad.
+The stations that transmit: [{name, position, orientation, azimuth_deg, downtilt_deg}], orientation in rad. One with sectors stands here as
+one station for each of them, <name>-1 and so on, with its name as `site` and the number as `sector`.
 ```
 
 ```text
@@ -185,13 +186,14 @@ moving run keeps only its strongest diffuse paths, every preview_ms, without Dop
 ```
 
 ```text
-Run.channel(link: int, t_ms=None, *, bs: ArraySpec | dict | None = None, ue: ArraySpec | dict | None = None, freq='rbg', bs_orientation=None, ue_orientation=None, passes: tuple | None = None, tau_ref: str = 'absolute', device: str = 'numpy') -> np.ndarray
+Run.channel(link: int, t_ms=None, *, bs: ArraySpec | Antenna | dict | None = None, ue: ArraySpec | Antenna | dict | None = None, freq='rbg', bs_orientation=None, ue_orientation=None, passes: tuple | None = None, tau_ref: str = 'absolute', device: str = 'numpy') -> np.ndarray
 
 The channel [frequency, user port, station port] of a link at t_ms, or [time, ...] for a list of times.
 
-bs, ue            antennas: an ArraySpec, or the fields that differ from the run's, such as {"num_rows": 8}
+bs, ue            antennas: an ArraySpec, the fields that differ from the run's, such as {"num_rows": 2, "num_cols": 2}, or
+                  elements: an Antenna, or a dictionary {"elements": [...], "unit": "m"} (antenna.py, presets.py)
 freq              frequencies in Hz from the carrier, or "rbg" or "prb" for the centres of the run's own grid
-bs_orientation, ue_orientation   yaw, pitch, roll in rad instead of the station's and the user's own
+bs_orientation, ue_orientation   yaw, pitch, roll in rad instead of the station's and the user's own; or orientation_deg in bs, ue
 passes            the passes that make the channel, by default all. The stored diffuse paths (2; in a moving run the
                   strongest) hold only for the polarisation and orientation the station was traced with; for others
                   leave them out with passes=(1, 3)
@@ -588,7 +590,7 @@ SHA-256 written when it was packed (quick: sizes only), and the exports. Nothing
 `from sionna.rt.sim.data.synth import synthesize`
 
 ```text
-synthesize(raw: RawPaths, bs_array: ArraySpec, bs_orientation, ue_element: ArraySpec, freqs_bb, times=(0.0,), ue_orientations=None, tau_ref=None, velocities=None, device: str = 'cuda')
+synthesize(raw: RawPaths, bs_array, bs_orientation, ue_array, freqs_bb, times=(0.0,), ue_orientations=None, tau_ref=None, velocities=None, device: str = 'cuda')
 
 synthesize_rows() for every user of a RawPaths: H [n, time, frequency, port].
 
@@ -604,7 +606,7 @@ velocities        [n, 3] m/s, instead of those the paths were traced with. Only 
 `from sionna.rt.sim.data.synth import synthesize_rows`
 
 ```text
-synthesize_rows(link, a, tau, fd, k_t, k_r, n: int, *, frequency_hz: float, traced_tx: ArraySpec, traced_tx_orientation, traced_rx: ArraySpec, bs_array: ArraySpec, bs_orientation, ue_element: ArraySpec, ue_orientations, freqs_bb, times=(0.0,), tau_ref=None, device: str = 'cuda')
+synthesize_rows(link, a, tau, fd, k_t, k_r, n: int, *, frequency_hz: float, traced_tx: ArraySpec, traced_tx_orientation, traced_rx: ArraySpec, bs_array, bs_orientation, ue_array, ue_orientations, freqs_bb, times=(0.0,), tau_ref=None, device: str = 'cuda', diffuse: bool = False)
 
 Channels H [n, time, frequency, port] (complex64) of n links from paths given one per row.
 
@@ -612,10 +614,11 @@ link              [V] link of each path, 0 to n - 1, in ascending order
 a, tau, fd        [V, R, T] coefficients of the traced ports, [V] delays in s, [V] Doppler shifts in Hz
 k_t, k_r          [V, 3] departure directions, and directions from the user towards the incoming wave
 traced_tx, traced_tx_orientation, traced_rx    the ports of the trace; the user's were upright
-bs_array, bs_orientation, ue_element, ue_orientations [n, 3]    the real antennas
+bs_array, bs_orientation, ue_array, ue_orientations [n, 3]    the real antennas, each an ArraySpec or an Antenna
 freqs_bb          frequencies in Hz relative to the carrier; times: s, for the Doppler shifts
 tau_ref           [n] reference delay of each link in s (0 by default)
 device            "numpy" returns an array, "cpu" or "cuda" a torch tensor
-Ports: user slant first, then the station's as in Sionna (slant, then element).
+diffuse           the paths are diffuse: they hold for the station's traced polarisation only
+Ports: the user's first, then the station's; within each, slant and then element, as in Sionna.
 ```
 <!-- end -->

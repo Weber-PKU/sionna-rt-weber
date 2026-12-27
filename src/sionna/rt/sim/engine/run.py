@@ -86,6 +86,10 @@ def _steps(run, job: Job, folder: Path, checkpoint: Checkpoint, state: dict, par
     """The steps that are left, and the end of the run."""
     watch, done = run.watch, state["steps_done"]
     if done:
+        # Stations at one point had launches of their own before their number was noted here; the steps then mean something else
+        shared = any(len(together) > 1 for together in getattr(run, "together", {}).values())
+        if state.get("steps", 0 if shared else len(run.steps)) != len(run.steps):
+            raise SystemExit(f"{folder} holds a run that an earlier version of the engine began, whose steps were others: go on with that version, or begin again in another folder.")
         run.resume(checkpoint, state, parts)
     else:
         run.begin()
@@ -95,7 +99,7 @@ def _steps(run, job: Job, folder: Path, checkpoint: Checkpoint, state: dict, par
                 "gpu_peak_mib": max(gpu.mib, state["gpu_peak_mib"]), "cards": hands.cards}
 
     def save():
-        run.save(checkpoint, {**facts(), "steps_done": done, "elapsed_s": progress.elapsed_s, "work": progress.work,
+        run.save(checkpoint, {**facts(), "steps_done": done, "steps": len(run.steps), "elapsed_s": progress.elapsed_s, "work": progress.work,
                               "step_s": progress.times.typical({step.kind for step in run.steps})})
 
     saved, todo = time.time(), Counter(step.kind for step in run.steps[done:])
@@ -147,6 +151,9 @@ def _is_finished(job: Job, folder: Path) -> bool:
         what = "a run that does not say which job it was made from"
     else:
         differ = Job(made_from, job._root).differences(job)
+        took = (about or {}).get("library_version")                 # a job that does not name the library takes the newest, which may have changed since
+        if took is not None and took != job["library_version"] and "library_version" not in differ:
+            differ.append(f"library_version (this run has {took})")
         if not differ:
             return bool(about and about.get("complete"))
         what = f"a run of another job ({made_from.get('name')}), which differs in {', '.join(differ)}"

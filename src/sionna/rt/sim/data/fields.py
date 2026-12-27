@@ -36,7 +36,7 @@ from .site import engine_version
 from .tracing import GuardConfig, TraceConfig
 
 SCS_HZ = [15e3, 30e3, 60e3, 120e3]
-PATTERNS = ["iso", "dipole", "hw_dipole", "tr38901"]
+PATTERNS = ["iso", "dipole", "hw_dipole", "tr38901"]                 # of a job, which knows regular arrays only; antenna.py has more for afterwards
 POLARIZATIONS = ["V", "H", "VH", "cross"]
 SHEETS = {"glass_shelter": "panes of bus shelters", "vehicle_glass": "windows of vehicles", "vehicle_film_glass": "windows of vehicles with a film against the sun"}       # thin sheets of the material library
 FIELDS: list[dict] = []
@@ -65,11 +65,12 @@ _field("scene.detail", "choice", "both", "simple", "Mesh detail", "How finely th
        choices=["simple", "full"], expert=True)
 _field("scene.clutter", "bool", "both", True, "Street furniture", "Metal posts, signs and the like stand in the scene.", expert=True)
 _field("scene.rt_dir", "text", "both", "rt", "Variant of the meshes", "The folder of the scene that holds the meshes for ray tracing.", expert=True)
-_field("library_version", "integer", "both", 3, "Material library", "Version of the library that gives every material its properties.", min=1, max=99, expert=True)
+_field("library_version", "integer", "both", 4, "Material library", "Version of the library that gives every material its properties.", min=1, max=99, expert=True)
 _field("material_overrides", "object", "both", None, "Changed materials", "Materials of the library that this run takes with other properties, such as "
        '{"brick_wall": {"scattering": {"S": 0.4, "K_x": 0.3, "pattern": "lambertian"}}}. A property given here replaces the whole of the library\'s.', expert=True)
 _field("stations", "list", "both", None, "Stations",
-       "Stations that transmit: names of the layout, or {name, position, azimuth_deg, downtilt_deg} for a moved or new one; left out, all of the layout.")
+       "Stations that transmit: names of the layout, or {name, position, azimuth_deg, downtilt_deg} for a moved or new one; left out, all of the layout. "
+       'With "sectors": 3 a station has three panels, the first at azimuth_deg and the others 120 degrees further each, which are stations of their own in the run.')
 _field("stations_file", "text", "tracked", None, "Stations file", "File with the stations, instead of the site's own.", expert=True)
 _field("probes", "text", "static", None, "Users file", "File with the users of a still scene.")
 _field("points", "list", "static", None, "Users placed by hand", "Users placed by hand, [x, y, z] in metres each, or {building, floor, at: [x, y]}, instead of a file; every one is traced to every station.")
@@ -119,7 +120,7 @@ _field("checkpoint_s", "number", "both", 300, "Time between safe points", "Work 
 _field("progress_s", "number", "both", 300, "Time between summary lines", "How often a run writes down how far it is.", unit="s", min=1, good=[60, 900], expert=True)
 
 # ------------------------------------------------------------------------------------------------ band and antennas
-_field("system.carrier_hz", "number", "both", 3.5e9, "Carrier", "Every material of the scene must be known at this frequency.", unit="Hz", min=0.1e9, max=100e9)
+_field("system.carrier_hz", "number", "both", 3.5e9, "Carrier", "Materials have values of their own at 2.6, 3.5, 4.9, 7, 15 and 28 GHz; the last two are rough. Any other carrier takes what lies nearest.", unit="Hz", min=0.1e9, max=100e9)
 _field("system.num_prb", "integer", "both", 106, "Resource blocks", "Width of the band; 106 at 15 kHz are 20 MHz.", min=1, max=275)
 _field("system.scs_hz", "choice", "both", 15e3, "Subcarrier spacing", "A resource block has 12 subcarriers.", unit="Hz", choices=SCS_HZ)
 _field("system.rbg_size", "integer", "both", 8, "Resource blocks per group", "The grid on which channels are given.", min=1, max=32)
@@ -135,7 +136,8 @@ _field("system.ue.polarization", "choice", "both", "cross", "Polarisation of the
        words=["vertical", "horizontal", "vertical and horizontal", "a pair at 45 degrees either way"])
 for _name, _default, _what in (("num_rows", 1, "Rows"), ("num_cols", 1, "Columns"), ("vertical_spacing", 0.5, "Row spacing"), ("horizontal_spacing", 0.5, "Column spacing")):
     _field(f"system.ue.{_name}", "integer" if _name.startswith("num") else "number", "both", _default, f"{_what} of the user's antenna",
-           "The antenna of a user is one element.", min=1 if _name.startswith("num") else 0.01, max=1 if _name.startswith("num") else 10, expert=True)
+           "Put on after the tracing. One element unless you say otherwise; Explore and Export take any antenna later.", min=1 if _name.startswith("num") else 0.01,
+           max=16 if _name.startswith("num") else 10, unit="" if _name.startswith("num") else "wavelengths", expert=True)
 
 # ------------------------------------------------------------------------------------------------ the three passes
 _PASSES = {
@@ -209,10 +211,10 @@ _field("foliage.model", "choice", "both", None, "Tree crowns", "Tree crowns weak
        risk="Left out, the trees are bare trunks, and paths through crowns are several dB too strong.")
 _field("foliage.season", "choice", "both", "leaf", "Season of the trees", "Trees in leaf, or bare branches in winter.", choices=["leaf", "bare"], words=["in leaf", "bare branches"],
        risk="Bare is not the same as no crowns: branches alone still take most of the loss.")
-_field("foliage.db_per_m", "number", "both", None, "Loss per metre inside crowns", "Left out, 1.3 in leaf and 1.1 bare, which holds from 0.8 to 7 GHz.",
-       unit="dB/m", min=0, max=10, good=[0.9, 1.8], expert=True,
+_field("foliage.db_per_m", "number", "both", None, "Loss per metre inside crowns", "Left out, 1.3 in leaf and 1.1 bare up to 7 GHz, and in leaf 1.8 at 15 and 2.7 at 28 GHz.",
+       unit="dB/m", min=0, max=10, good=[0.9, 3], expert=True,
        risk="Measured trees differ by a factor of two, so results that hang on one tree are uncertain by several dB.")
-_field("foliage.max_db", "number", "both", 20, "Loss in crowns, at most", "The most a path can lose in crowns, however many it crosses.", unit="dB", min=0, max=60, good=[15, 30], expert=True,
+_field("foliage.max_db", "number", "both", None, "Loss in crowns, at most", "The most a path can lose in crowns, however many it crosses. Left out, 20, and 30 above 10 GHz.", unit="dB", min=0, max=60, good=[15, 30], expert=True,
        risk="Higher values cut links behind rows of trees that waves around the crowns would keep alive.")
 _field("foliage.crowns", "text", "both", None, "File with the crowns", "Relative to the site folder, or to the current one where the scene is not the site's; left out, crowns.json beside "
        "the scene's radio mesh.", expert=True, risk="A scene without such a file cannot have tree crowns.")

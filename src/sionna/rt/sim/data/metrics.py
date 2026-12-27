@@ -8,7 +8,7 @@ From the paths of a RawPaths with V and H ports at both ends, as for isotropic a
     K factor        power of the line of sight over that of all other paths; NaN without either of them
 From the channel of the real antennas:
     panel_metrics()     what a scheduler sees of a 4 x 8 panel: power, loss of a codebook report, number of directions
-    layer_gain(), strongest_layer()      one layer sent to a user with one or two ports
+    layer_gain(), strongest_layer()      one layer sent to a user with any number of ports
     snr_db()            signal to noise ratio for a transmit power
 """
 from __future__ import annotations
@@ -105,29 +105,36 @@ def panel_metrics(H, device=None) -> dict:
     return {"panel_power_db": _decibel(power.double().cpu().numpy()), "et2_loss_db": there(loss_db), "spatial_pr": there(pr)}
 
 
-def _strongest(H: np.ndarray):
-    """(largest eigenvalue, a, b) of the 2 x 2 matrix H H^h = [[a, b], [b*, c]] of a two-port user, H [..., 2, N]."""
-    a, c = ((np.abs(H[..., k, :]) ** 2).sum(-1) for k in (0, 1))
-    b = (H[..., 0, :] * H[..., 1, :].conj()).sum(-1)
-    return (a + c) / 2 + np.sqrt(((a - c) / 2) ** 2 + np.abs(b) ** 2), a, b
+def _smaller(H: np.ndarray) -> tuple[np.ndarray, bool]:
+    """H H^h, or H^h H where the user has more ports than the station, which has the same largest eigenvalue; and whether it is the
+    second. In double precision: single precision cannot hold the square of a weak link's gain."""
+    H, turned = H.astype(np.complex128), H.shape[-2] > H.shape[-1]
+    adjoint = np.conj(np.swapaxes(H, -1, -2))
+    return (adjoint @ H if turned else H @ adjoint), turned
 
 
 def layer_gain(H: np.ndarray) -> np.ndarray:
     """Gain [...] of one layer sent over every station port and received along the user's strongest direction, per
     frequency, averaged over frequency: the largest eigenvalue of H H^h for H [..., F, user port, station port]."""
-    gain = (np.abs(H[..., 0, :]) ** 2).sum(-1) if H.shape[-2] == 1 else _strongest(H)[0]
-    return gain.mean(-1)
+    return np.clip(np.linalg.eigvalsh(_smaller(H)[0])[..., -1], 0, None).mean(-1)
+
+
+LAYER = 2              # raised when strongest_layer gives other numbers for the same channel, so that no file mixes two kinds
 
 
 def strongest_layer(H: np.ndarray) -> np.ndarray:
-    """One layer of a two-port user: h = u^H H [..., N] with u the strongest receive direction, its first entry real."""
-    top, a, b = _strongest(H)
-    c = (np.abs(H[..., 1, :]) ** 2).sum(-1)
-    u = np.stack([b, (top - a).astype(b.dtype)], -1)
-    size = np.linalg.norm(u, axis=-1, keepdims=True)
-    one_port = size[..., 0] <= 1e-12 * np.maximum(a + c, 1e-38)                  # the ports do not mix: take the stronger
-    u = np.where(one_port[..., None], np.stack([a >= c, a < c], -1).astype(b.dtype), u / np.maximum(size, 1e-38))
-    u = u * np.exp(-1j * np.angle(u[..., :1]))
+    """One layer of a user with any number of ports: h = u^H H [..., N] with u the strongest receive direction. Its first entry that is
+    not next to nothing is real; each channel is taken by itself, so the phase may jump where that entry or the direction changes."""
+    if H.shape[-2] == 1:
+        return H[..., 0, :]
+    square, turned = _smaller(H)
+    u = np.linalg.eigh(square)[1][..., -1]
+    if turned:
+        u = np.einsum("...qn,...n->...q", H.astype(np.complex128), u)
+        size = np.linalg.norm(u, axis=-1, keepdims=True)
+        u = np.where(size > 0, u / np.where(size > 0, size, 1), 0)
+    first = np.argmax(np.abs(u) > 1e-6, -1)[..., None]
+    u = u * np.exp(-1j * np.angle(np.take_along_axis(u, first, -1)))
     return np.einsum("...q,...qn->...n", u.conj(), H).astype(np.complex64)
 
 

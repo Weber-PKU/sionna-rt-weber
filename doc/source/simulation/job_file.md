@@ -31,7 +31,7 @@ Paths of files are relative to the [site folder](site.md).
 | `note` | "" |  | **Note.** What this run is for, in your words. |
 | `site` | – |  | **Site.** The site the scene belongs to; left out, the current one. |
 | `server_alias` | – |  | **Server.** Name by which ssh knows the machine that runs the job; kept with the project. |
-| `sionna_rt` | "2.2.1+weber.4" |  | **Oldest engine.** The oldest engine that may run the job: the same version of Sionna RT, and the same or a later weber number. |
+| `sionna_rt` | "2.2.1+weber.5" |  | **Oldest engine.** The oldest engine that may run the job: the same version of Sionna RT, and the same or a later weber number. |
 | `checkpoint_s` | 300 | from 10 s | **Time between safe points.** Work that a stop may lose at most, about. |
 | `progress_s` | 300 | from 1 s | **Time between summary lines.** How often a run writes down how far it is. |
 <!-- end -->
@@ -48,12 +48,12 @@ Give either `scene.file` or the scene of a site.
 | `scene.detail` | "simple" | "simple", "full" | **Mesh detail.** How finely the scene is drawn. Simple leaves out features near or below a wavelength. |
 | `scene.clutter` | true |  | **Street furniture.** Metal posts, signs and the like stand in the scene. |
 | `scene.rt_dir` | "rt" |  | **Variant of the meshes.** The folder of the scene that holds the meshes for ray tracing. |
-| `library_version` | 3 | 1 to 99 | **Material library.** Version of the library that gives every material its properties. |
+| `library_version` | 4 | 1 to 99 | **Material library.** Version of the library that gives every material its properties. |
 | `material_overrides` | – |  | **Changed materials.** Materials of the library that this run takes with other properties, such as {"brick_wall": {"scattering": {"S": 0.4, "K_x": 0.3, "pattern": "lambertian"}}}. A property given here replaces the whole of the library's. |
 | `foliage.model` | – | "crowns" (weaken the paths that cross them) | **Tree crowns.** Tree crowns weaken every path that crosses them. |
 | `foliage.season` | "leaf" | "leaf" (in leaf), "bare" (bare branches) | **Season of the trees.** Trees in leaf, or bare branches in winter. |
-| `foliage.db_per_m` | – | 0 to 10 dB/m | **Loss per metre inside crowns.** Left out, 1.3 in leaf and 1.1 bare, which holds from 0.8 to 7 GHz. |
-| `foliage.max_db` | 20 | 0 to 60 dB | **Loss in crowns, at most.** The most a path can lose in crowns, however many it crosses. |
+| `foliage.db_per_m` | – | 0 to 10 dB/m | **Loss per metre inside crowns.** Left out, 1.3 in leaf and 1.1 bare up to 7 GHz, and in leaf 1.8 at 15 and 2.7 at 28 GHz. |
+| `foliage.max_db` | – | 0 to 60 dB | **Loss in crowns, at most.** The most a path can lose in crowns, however many it crosses. Left out, 20, and 30 above 10 GHz. |
 | `foliage.crowns` | – |  | **File with the crowns.** Relative to the site folder, or to the current one where the scene is not the site's; left out, crowns.json beside the scene's radio mesh. |
 <!-- end -->
 
@@ -78,7 +78,7 @@ Users of a still scene come from a file (`probes`) or are placed by hand (`point
 <!-- generated: fields stations stations_file probes points part max_users world ues -->
 | Field | Default | Values | Meaning |
 |---|---|---|---|
-| `stations` | – |  | **Stations.** Stations that transmit: names of the layout, or {name, position, azimuth_deg, downtilt_deg} for a moved or new one; left out, all of the layout. |
+| `stations` | – |  | **Stations.** Stations that transmit: names of the layout, or {name, position, azimuth_deg, downtilt_deg} for a moved or new one; left out, all of the layout. With "sectors": 3 a station has three panels, the first at azimuth_deg and the others 120 degrees further each, which are stations of their own in the run. |
 | `stations_file` | – |  | **Stations file.** File with the stations, instead of the site's own. *Moving scenes only.* |
 | `probes` | – |  | **Users file.** File with the users of a still scene. *Still scenes only.* |
 | `points` | – |  | **Users placed by hand.** Users placed by hand, [x, y, z] in metres each, or {building, floor, at: [x, y]}, instead of a file; every one is traced to every station. *Still scenes only.* |
@@ -99,7 +99,7 @@ The antennas are used for the figures and the check of a run. Another choice can
 <!-- generated: fields system -->
 | Field | Default | Values | Meaning |
 |---|---|---|---|
-| `system.carrier_hz` | 3.5e+09 | 1e+08 to 1e+11 Hz | **Carrier.** Every material of the scene must be known at this frequency. |
+| `system.carrier_hz` | 3.5e+09 | 1e+08 to 1e+11 Hz | **Carrier.** Materials have values of their own at 2.6, 3.5, 4.9, 7, 15 and 28 GHz; the last two are rough. Any other carrier takes what lies nearest. |
 | `system.num_prb` | 106 | 1 to 275 | **Resource blocks.** Width of the band; 106 at 15 kHz are 20 MHz. |
 | `system.scs_hz` | 1.5e+04 | 1.5e+04, 3e+04, 6e+04, 1.2e+05 Hz | **Subcarrier spacing.** A resource block has 12 subcarriers. |
 | `system.rbg_size` | 8 | 1 to 32 | **Resource blocks per group.** The grid on which channels are given. |
@@ -111,10 +111,10 @@ The antennas are used for the figures and the check of a run. Another choice can
 | `system.panel.polarization` | "cross" | "V" (vertical), "H" (horizontal), "VH" (vertical and horizontal), "cross" (a pair at 45 degrees either way) | **Polarisation of the panel.** Diffuse paths keep the polarisation and orientation they were traced with; all other paths take any antenna afterwards. |
 | `system.ue.pattern` | "iso" | "iso", "dipole", "hw_dipole", "tr38901" | **User's antenna.** How it receives, with the same choices as the elements of the panel. |
 | `system.ue.polarization` | "cross" | "V" (vertical), "H" (horizontal), "VH" (vertical and horizontal), "cross" (a pair at 45 degrees either way) | **Polarisation of the user's antenna.** Put on after the tracing, to every path. |
-| `system.ue.num_rows` | 1 | 1 to 1 | **Rows of the user's antenna.** The antenna of a user is one element. |
-| `system.ue.num_cols` | 1 | 1 to 1 | **Columns of the user's antenna.** The antenna of a user is one element. |
-| `system.ue.vertical_spacing` | 0.5 | 0.01 to 10 | **Row spacing of the user's antenna.** The antenna of a user is one element. |
-| `system.ue.horizontal_spacing` | 0.5 | 0.01 to 10 | **Column spacing of the user's antenna.** The antenna of a user is one element. |
+| `system.ue.num_rows` | 1 | 1 to 16 | **Rows of the user's antenna.** Put on after the tracing. One element unless you say otherwise; Explore and Export take any antenna later. |
+| `system.ue.num_cols` | 1 | 1 to 16 | **Columns of the user's antenna.** Put on after the tracing. One element unless you say otherwise; Explore and Export take any antenna later. |
+| `system.ue.vertical_spacing` | 0.5 | 0.01 to 10 wavelengths | **Row spacing of the user's antenna.** Put on after the tracing. One element unless you say otherwise; Explore and Export take any antenna later. |
+| `system.ue.horizontal_spacing` | 0.5 | 0.01 to 10 wavelengths | **Column spacing of the user's antenna.** Put on after the tracing. One element unless you say otherwise; Explore and Export take any antenna later. |
 <!-- end -->
 
 ## Time

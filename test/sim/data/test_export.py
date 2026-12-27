@@ -373,3 +373,296 @@ def test_the_step_that_is_not_named_fits_the_run(tmp_path, solve_ms, step):
     if solve_ms == 0.4:
         with pytest.raises(xs.ExportError, match="multiple of the 0.4 ms"):
             plan_for(run, {"step_ms": 1})
+
+
+# ------------------------------------------------------------------------------------------------ antennas made of elements
+PHONE = {"elements": [{"position": [0.07, 0.03, 0], "orientation_deg": [25, 0, 90], "pattern": "handheld"}, {"position": [-0.07, 0, 0], "pattern": "patch", "polarization": "VH"},
+                      {"position": [0, -0.03, 0], "orientation_deg": [-90, 0, 90], "pattern": "handheld", "gain_db": -3}]}
+
+
+def test_an_export_equals_the_channel_for_any_antenna(moving, still, tmp_path):
+    for run, at in ((moving, 107), (still, 0)):
+        settings = {"ue": PHONE, "bs": {"num_rows": 2}, "stations": {"B": {"elements": [{"polarization": "RL"}], "orientation_deg": [10, 0, 0]}}}
+        r = export_run(run.folder, {**CPU, "settings": settings, "station_gain": True}, tmp_path / f"out_{run.folder.name}")
+        ports = lambda s: 2 if s == "B" else 2 * run.antennas()[0].num_cols * 2
+        assert r["shape"][2:] == [4, None] and r["antennas"]["stations"]["B"]["elements"][0]["polarization"] == "RL" and r["antennas"]["ue"]["unit"] == "m"
+        for l in run.links:
+            H = np.load(tmp_path / f"out_{run.folder.name}" / f"H_link{l['id']}.npy")
+            bs, turn = ({"elements": [{"polarization": "RL"}]}, np.radians([10, 0, 0])) if l["station"] == "B" else ({"num_rows": 2}, None)
+            want = run.channel(l["id"], at, bs=bs, ue=PHONE, bs_orientation=turn, passes=(1,))
+            assert H.shape[1:] == want.shape == (5, 4, ports(l["station"])) and np.allclose(H[at - 100 if run is moving else 0], want, rtol=1e-5, atol=1e-12)
+        assert export_run(run.folder, {**CPU, "settings": settings, "station_gain": True}, tmp_path / f"out_{run.folder.name}")["finished"] == r["finished"]   # found whole
+
+
+def test_a_dataset_of_users_with_many_ports(moving, tmp_path):
+    torch = pytest.importorskip("torch")
+    request = {**CPU, "layout": "dataset", "episode_ms": 5, "settings": {"ue": {"num_rows": 2, "num_cols": 2, "polarization": "VH"}}}
+    export_run(moving.folder, request, tmp_path / "one")
+    export_run(moving.folder, {**request, "user_ports": "both"}, tmp_path / "all")
+    one, every = (torch.load(tmp_path / f / "test.pt")["H"].numpy() for f in ("one", "all"))
+    assert one.shape == (8, 5, 2, 5, 16) and every.shape == (8, 5, 2, 5, 8, 16)
+    assert np.allclose(np.linalg.norm(one, axis=-1), np.linalg.svd(every, compute_uv=False)[..., 0], rtol=1e-4)
+
+
+@pytest.mark.parametrize("settings, more, says", [
+    ({"ue": {"elements": [{}], "num_rows": 2}}, {}, "leave out num_rows"), ({"ue": {"elements": []}}, {}, "ue: an antenna needs"), ({"bs": {"elements": [{"pattern": "nope"}]}}, {}, r"bs.elements\[0\].pattern"),
+    ({"bs": {"pattern": "cos41"}}, {}, "bs.pattern"), ({"ue": {"unit": "m"}}, {}, "belongs to a list"), ({"stations": {"Z": {}}}, {}, "stations.Z"), ({"stations": {"A": {"rows": 1}}}, {}, "stations.A.rows"),
+    ({"stations": {"B": {"num_rows": 1}}}, {"layout": "dataset", "episode_ms": 5}, "same number of ports"), ({"bs": {"polarization": "R"}}, {"diffuse": "full"}, "linear"),
+    ({"stations": {"B": {"polarization": "H"}}}, {"diffuse": "preview"}, "station B"), ({"ue": {"orientation_deg": [float("nan"), 0, 0]}}, {}, "three angles"),
+    ({"bs": {"orientation_deg": [True, 0, 0]}}, {}, "three angles"), ({}, {"step_ms": float("inf")}, "multiple of"),
+    ({"bs": {"elements": [{"polarization": "V"}, {"polarization": "H"}]}}, {"diffuse": "full", "paths": True}, "one table"),
+])
+def test_antennas_that_are_refused(moving, settings, more, says):
+    with pytest.raises(xs.ExportError, match=says):
+        plan_for(moving, {"settings": settings, **more})
+
+
+def test_a_single_run_channel_keeps_all_elements(moving):
+    """Rows and columns asked for at the user were once dropped without a word."""
+    assert moving.channel(0, 105, ue={"num_rows": 2, "num_cols": 2, "polarization": "VH"}, passes=(1,)).shape == (5, 8, 16)
+
+
+def test_an_antenna_may_be_turned_where_it_is_described(moving):
+    for ue in (PHONE, {"num_rows": 2, "polarization": "VH"}):
+        H = moving.channel(0, 105, ue={**ue, "orientation_deg": [10, 20, 30]}, passes=(1,))
+        assert np.array_equal(H, moving.channel(0, 105, ue=ue, ue_orientation=np.radians([10, 20, 30]), passes=(1,)))
+    with pytest.raises(ValueError, match="orientation once"):
+        moving.channel(0, 105, ue={"orientation_deg": [1, 2, 3]}, ue_orientation=[0, 0, 0], passes=(1,))
+
+
+def test_tables_of_stored_diffuse_paths_need_no_fitting_antenna(moving, tmp_path):
+    request = {**CPU, "channels": False, "paths": True, "diffuse": "preview", "t1_ms": 103, "settings": {"bs": {"polarization": "V"}}}
+    assert export_run(moving.folder, request, tmp_path / "x")["status"] == "done"
+
+
+def test_only_stations_with_tables_need_one_kind_of_element(moving):
+    two = {"elements": [{"polarization": "V"}, {"polarization": "H"}]}
+    request = {"links": [0], "paths": True, "diffuse": "full", "station_gain": True}
+    assert plan_for(moving, {**request, "settings": {"stations": {"B": two}}}).others
+    with pytest.raises(xs.ExportError, match="one table"):
+        plan_for(moving, {**request, "settings": {"stations": {"A": two}}})
+
+
+def test_a_dataset_names_the_rows_of_its_own_stations(moving, tmp_path):
+    pytest.importorskip("torch")
+    B = [l["id"] for l in moving.links if l["station"] == "B"]
+    for own, says in (({"num_rows": 2, "num_cols": 4}, (2, 4)), ({"elements": [{}]}, (None, None))):
+        out = tmp_path / str(len(own))
+        export_run(moving.folder, {**CPU, "links": B, "layout": "dataset", "episode_ms": 5, "settings": {"stations": {"B": own}}}, out)
+        meta = json.loads((out / "test_meta.json").read_text())[0]
+        assert (meta["bs_rows"], meta["bs_cols"]) == says and ("elements" in meta["bs_array"]) == ("elements" in own) and meta["bs_array"].get("num_rows") == says[0]
+
+
+def test_what_a_refusal_advises_is_possible(moving):
+    with pytest.raises(xs.ExportError, match="choose diffuse: none$"):
+        plan_for(moving, {"diffuse": "preview", "settings": {"bs": {"polarization": "RL"}}})
+
+
+def test_an_export_of_an_earlier_version_is_recognised(moving, tmp_path):
+    done = export_run(moving.folder, {**CPU, "links": [0]}, tmp_path / "x")
+    file = tmp_path / "x/export.json"
+    file.write_text(json.dumps({**done, "antennas": {**done["antennas"], "port_order": "in other words"}}))
+    assert export_run(moving.folder, {**CPU, "links": [0]}, tmp_path / "x")["finished"] == done["finished"]
+
+
+@pytest.mark.parametrize("turn", [[float("nan"), 0, 0], [True, 0, 0], [1, 2]])
+def test_a_channel_refuses_angles_that_are_none(moving, turn):
+    with pytest.raises(ValueError, match="3 numbers"):
+        moving.channel(0, 105, ue={"orientation_deg": turn}, passes=(1,))
+
+
+@pytest.mark.parametrize("antenna, says", [({"vertical_spacing": -5.0}, "vertical_spacing"), ({"orientation_deg": "NOT"}, "three angles"), ({"num_rows": 65}, "num_rows"), ({"elements": [{}], "colour": 1}, "colour")])
+def test_an_antenna_is_checked_apart_from_a_run(antenna, says):
+    assert xs.check_antenna({"num_rows": 2, "orientation_deg": [1, 2, 3]}, 3.5e9)["num_rows"] == 2 and xs.check_antenna({"elements": [{}]}, 3.5e9)
+    with pytest.raises(xs.ExportError, match=says):
+        xs.check_antenna(antenna, 3.5e9)
+
+
+def test_a_checked_antenna_serves_everywhere(moving):
+    for ask in ({"num_rows": 2.0, "num_cols": None}, {"elements": [{}, {"position": [0, 0.1, 0]}], "pattern": None, "orientation_deg": [1, 2, 3]}):
+        ready = xs.check_antenna(ask, 3.5e9)
+        assert moving.channel(0, 105, ue=ready, passes=(1,)).shape[1] == moving.channel(0, 105, ue=ask if "elements" in ask else ready, passes=(1,)).shape[1] >= 2
+    for bad in ({"polarization": []}, {"num_rows": 10 ** 400}, {"orientation_deg": [1e7, 0, 0]}, {"elements": [{}], "unit": ""}):
+        with pytest.raises(xs.ExportError):
+            xs.check_antenna(bad, 3.5e9)
+
+
+def test_a_huge_array_is_refused_before_room_is_made(moving, monkeypatch):
+    monkeypatch.setattr(np, "zeros", lambda shape, *a, **k: pytest.fail(f"asked for {shape}"))
+    for times in ([105], []):
+        with pytest.raises(ValueError, match="4096 elements at most"):
+            moving.channel(0, times, ue={"num_rows": 10 ** 9}, passes=(1,))
+
+
+@pytest.mark.parametrize("request_, says", [({"settings": {"ue": {"elements": [{"gain_db": float("nan")}]}}}, r"gain_db must be a finite"), ({"step_ms": float("inf")}, "step_ms must be a finite"),
+                                            ({"settings": {"ue": {"elements": np.array([{"gain_db": np.nan}], dtype=object)}}}, "gain_db must be a finite")])
+def test_numbers_that_no_file_holds_are_refused(moving, tmp_path, request_, says):
+    with pytest.raises(xs.ExportError, match=says):
+        export_run(moving.folder, {**CPU, **request_}, tmp_path / "x")
+
+
+def test_a_channel_refuses_radians_that_are_none(moving):
+    for k in ("ue_orientation", "bs_orientation"):
+        with pytest.raises(ValueError, match="three angles"):
+            moving.channel(0, 105, passes=(1,), **{k: [float("nan"), 0, 0]})
+        with pytest.raises(ValueError, match="three angles"):
+            moving.channel(0, 105, passes=(1,), **{k: [True, 0, 0]})
+
+
+def test_a_dataset_does_not_mix_two_ways_to_make_a_layer(moving, tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    request = {**CPU, "layout": "dataset", "episode_ms": 5}
+    monkeypatch.setattr(export, "CHECKPOINT_S", 0), monkeypatch.setattr(export, "BATCH", 4)
+    put, left = export._Export._some, [4]
+
+    def until(self, *a):
+        left[0] -= 1
+        if not left[0]:
+            raise KeyboardInterrupt
+        put(self, *a)
+    monkeypatch.setattr(export._Export, "_some", until)
+    with pytest.raises(KeyboardInterrupt):
+        export_run(moving.folder, request, tmp_path / "x")
+    file = tmp_path / "x/export.json"
+    record = json.loads(file.read_text())
+    assert record.pop("layer") == export.LAYER
+    file.write_text(json.dumps(record))                                          # as an earlier version left it
+    with pytest.raises(xs.ExportError, match="one layer"):
+        export_run(moving.folder, request, tmp_path / "x")
+
+
+def test_what_is_not_used_needs_not_fit(moving):
+    """A filter that keeps no diffuse path, and a station that no chosen user is linked to."""
+    ring = {"bs": {"polarization": "R"}}
+    for filters in ({"classes": ["los"]}, {"depths": [0]}):
+        assert plan_for(moving, {"diffuse": "preview", "filters": filters, "settings": ring}).diffuse == "none"
+    moving.links = [l for l in moving.links if l["station"] == "A"]
+    assert plan_for(moving, {"diffuse": "preview", "station_gain": True, "settings": {"stations": {"B": {"polarization": "R"}}}}).gain_stations == ["A", "B"]
+
+
+def test_the_antennas_of_stations_that_are_only_measured(moving, tmp_path):
+    r = export_run(moving.folder, {**CPU, "links": [0], "t1_ms": 101, "station_gain": True, "settings": {"bs": {"num_rows": 3, "orientation_deg": [40, 0, 0]}, "stations": {"A": {"num_rows": 1}}}}, tmp_path / "x")
+    assert r["antennas"]["station"]["num_rows"] == 1 and r["antennas"]["station_orientation_rad"] is None
+    assert r["station_gain"]["antennas"]["B"]["num_rows"] == 3 and r["station_gain"]["antennas"]["B"]["orientation_rad"][0] == pytest.approx(np.radians(40))
+
+
+def test_an_export_that_never_began_may_be_asked_again(moving, tmp_path):
+    pytest.importorskip("torch")
+    request, block = {**CPU, "layout": "dataset", "episode_ms": 5}, next((moving.folder / "paths").rglob("*.npz"))
+    block.rename(block.with_suffix(".away"))
+    with pytest.raises(Exception):
+        export_run(moving.folder, request, tmp_path / "x")
+    block.with_suffix(".away").rename(block)
+    assert export_run(moving.folder, request, tmp_path / "x")["status"] == "done"
+
+
+def test_a_run_without_diffuse_paths_does_not_mind_a_filter_without_them(moving):
+    moving.info["passes"] = {k: v for k, v in moving.info["passes"].items() if k != 2} if isinstance(moving.info["passes"], dict) else [n for n in moving.info["passes"] if n != 2]
+    assert plan_for(moving, {"diffuse": "preview", "filters": {"classes": ["los"]}}).diffuse == "none"
+    with pytest.raises(xs.ExportError, match="no diffuse pass"):
+        plan_for(moving, {"diffuse": "preview"})
+
+
+# ------------------------------------------------------------------------------------------------ sites with sectors
+def _site(folder):
+    """The run in `folder` with its two stations as the sectors of a site M, both at one point."""
+    file = folder / "stations.json"
+    a, b = json.loads(file.read_text())
+    file.write_text(json.dumps([{**a, "site": "M", "sector": 2}, {**b, "position": a["position"], "site": "M", "sector": 1}]))
+    return folder
+
+
+@pytest.mark.parametrize("make, request_", [(moving_run, {"t1_ms": 112}), (still_run, {}), (moving_run, {"t1_ms": 112, "settings": {"stations": {"A": {"num_rows": 1, "num_cols": 1}}}})])
+def test_joined_sectors_are_the_sectors_side_by_side(tmp_path, make, request_):
+    make(tmp_path / "r")
+    folder, request_ = _site(tmp_path / "r"), {**CPU, **request_, "station_gain": True, "paths": True}
+    apart, joined = export_run(folder, request_, tmp_path / "a"), export_run(folder, {**request_, "join_sectors": True}, tmp_path / "j")
+    sector = {l["id"]: l["station"] for l in apart["links"]}
+    H, both = ({l["id"]: np.load(tmp_path / f / r["files"]["H"][str(l["id"])]) for l in r["links"]} for f, r in (("a", apart), ("j", joined)))
+    assert len(joined["links"]) == len(apart["links"]) / 2 and {l["station"] for l in joined["links"]} == {"M"}
+    for l in joined["links"]:
+        first, second = l["sectors"]
+        assert [sector[first], sector[second]] == ["B", "A"]                                                       # B is sector 1
+        assert l["id"] == first and np.array_equal(both[l["id"]], np.concatenate([H[first], H[second]], -1))
+    assert [s["station"] for s in joined["joined_sectors"]["M"]] == ["B", "A"] and "joined_sectors" not in apart
+    gain, ports = np.load(tmp_path / "j/station_gain.npy"), [s["ports"] for s in joined["joined_sectors"]["M"]]
+    assert joined["station_gain"]["stations"] == ["M"] and np.allclose(gain[..., 0], np.load(tmp_path / "a/station_gain.npy") @ (np.array(ports[::-1]) / sum(ports)))
+    assert joined["files"]["paths"].keys() == apart["files"]["paths"].keys()                                      # tables stay apart
+
+
+def test_a_dataset_of_joined_sectors_combines_the_user_over_all_ports(tmp_path):
+    import torch
+    moving_run(tmp_path / "r")
+    folder, request_ = _site(tmp_path / "r"), {**CPU, "layout": "dataset", "episode_ms": 8, "join_sectors": True}
+    record = export_run(folder, request_, tmp_path / "one")
+    whole = torch.load(tmp_path / "one/test.pt")["H"].numpy()
+    ports = export_run(folder, {**request_, "user_ports": "both"}, tmp_path / "two")
+    each = torch.load(tmp_path / "two/test.pt")["H"].numpy()
+    assert record["shape"] == [2, 8, 2, 5, 32] and ports["shape"] == [2, 8, 2, 5, 2, 32]
+    assert np.allclose(whole[1, 3, 1], strongest_layer(each[1, 3, 1]), atol=1e-12)
+    meta = json.loads((tmp_path / "one/test_meta.json").read_text())[0]
+    assert meta["episodes"][0]["station"] == "M" and [s["ports"] for s in meta["joined_sectors"]["M"]] == [16, 16] and meta["bs_rows"] is None and meta["station_gain"]["stations"] == ["M"]
+
+
+def test_joining_needs_whole_sites(tmp_path):
+    moving_run(tmp_path / "r")
+    with pytest.raises(xs.ExportError, match="no site with several sectors"):
+        plan_for(Run.open(tmp_path / "r"), {"join_sectors": True})
+    run = Run.open(_site(tmp_path / "r"))
+    with pytest.raises(xs.ExportError, match="user 0 is chosen at some sectors of M only; choose its link to A as well"):
+        plan_for(run, {"join_sectors": True, "links": [1, 2, 3]})
+    p = plan_for(run, {"join_sectors": True, "links": [2, 3]})
+    assert p.shape == [20, 5, 2, 32] and p.summary()["facts"]["station_ports"] == 32 and p.bytes_h() == 8 * 20 * 5 * 2 * 32
+
+
+@pytest.mark.parametrize("more", [{}, {"layout": "dataset", "episode_ms": 5}])
+def test_a_joined_export_that_was_stopped_ends_with_the_same_files(tmp_path, monkeypatch, more):
+    moving_run(tmp_path / "r")
+    folder, request_ = _site(tmp_path / "r"), {**CPU, "join_sectors": True, "station_gain": True, **more}
+    export_run(folder, request_, tmp_path / "whole")
+    monkeypatch.setattr(export, "CHECKPOINT_S", 0)
+    monkeypatch.setattr(export, "BATCH", 3)
+    some, calls = export._Export._some, []
+
+    def stops(self, *args):
+        calls.append(1)
+        if len(calls) == 4:
+            raise KeyboardInterrupt
+        return some(self, *args)
+    monkeypatch.setattr(export._Export, "_some", stops)
+    with pytest.raises(KeyboardInterrupt):
+        export_run(folder, request_, tmp_path / "cut")
+    record = export_run(folder, request_, tmp_path / "cut")
+    assert record["sessions"] == 2
+    for name in export.files_of(record):
+        if name.endswith(".npy"):
+            assert np.array_equal(np.load(tmp_path / "cut" / name), np.load(tmp_path / "whole" / name), equal_nan=True)
+        elif name.endswith(".pt"):
+            import torch
+            one, two = (torch.load(tmp_path / f / name) for f in ("cut", "whole"))
+            assert torch.equal(one["H"], two["H"]) and torch.equal(one["station_gain"], two["station_gain"])
+
+
+def test_a_user_without_a_link_to_every_sector_has_no_gain_from_the_site(tmp_path):
+    """Two sites; the user has no link to one sector of the second. Only the first is exported, and station_gain says NaN there, not nonsense."""
+    still_run(tmp_path / "r")
+    run = Run.open(_site(tmp_path / "r"))
+    a, b = run.stations.values()
+    stations = [a, b, {**a, "name": "C", "site": "N", "sector": 1}, {**b, "name": "D", "site": "N", "sector": 2}]
+    links = [{"id": k, "ue": 0, "station": s} for k, s in enumerate("ABC")]
+    p = xs.plan(run.info, links, stations, run.objects, {**CPU, "join_sectors": True, "station_gain": True, "links": [0, 1]})
+    assert [[(s, len(x)) for s, x in cell] for cell in export._by_cell(p)] == [[("B", 1), ("A", 1)], [("C", 1), ("D", 0)]]
+    gain = export.StationGain(p, tmp_path, False)
+    assert p.gain_cells == ["M", "N"] and gain.G[0].tolist()[0][0] == 0 and np.isnan(gain.G[0, 0, 1])
+    gain.close()
+    one = lambda ue, station: SimpleNamespace(link={"id": 9, "ue": ue, "station": station}, time=0, H=np.ones((5, 2, 16)))
+    assert [c.link["ue"] for c in export._as_one("N", [[one(0, "C"), one(1, "C")], [one(1, "D")]])] == [1] and export._as_one("N", [[one(0, "C")], []]) == []
+
+
+def test_a_site_and_a_station_of_one_name_cannot_be_joined(tmp_path):
+    moving_run(tmp_path / "r")
+    file = tmp_path / "r/stations.json"
+    a, b = json.loads(file.read_text())
+    file.write_text(json.dumps([{**a, "site": "B", "sector": 1}, b]))
+    with pytest.raises(xs.ExportError, match="B is the name of a site and of a station"):
+        plan_for(Run.open(tmp_path / "r"), {"join_sectors": True})

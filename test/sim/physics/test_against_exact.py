@@ -5,6 +5,7 @@
 Run it once on every new installation, driver or card. No site is needed.
 """
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -12,7 +13,9 @@ from exact import CARRIER, WAVELENGTH, cylinder, nmse_db, wedge
 
 import mitsuba as mi
 import sionna.rt as rt
+from sionna.rt.sim.data.antenna import Antenna, angles, rotation
 from sionna.rt.sim.data.devices import ISO_VH, ArraySpec, look_at_orientation
+from sionna.rt.sim.data.presets import build
 from sionna.rt.sim.data.rawpaths import RawPaths
 from sionna.rt.sim.data.synth import synthesize
 from sionna.rt.sim.data.tracing import GuardConfig, TraceConfig
@@ -112,34 +115,65 @@ def test_a_pane_lets_through_what_the_slab_formula_says(tmp_path, material, thic
 
 
 # ------------------------------------------------------------------------------------------------ our channels against Sionna's
-PANEL, USER = ArraySpec(4, 8, 0.5, 0.5, "tr38901", "cross"), ArraySpec(pattern="dipole", polarization="V")
+PANEL = ArraySpec(4, 8, 0.5, 0.5, "tr38901", "cross")
+STATION, USER = [-33.0, 11.0, 32.0], [-10.0, 0.0, 1.5]
 
 
-@pytest.mark.parametrize("diffuse", [False, True])
-def test_channels_made_of_paths_equal_those_of_sionna(diffuse):
-    """A street canyon: paths traced between isotropic ports, then given the real antennas, against a trace with those antennas.
-    The diffuse pass is traced with the station's own polarisation and orientation."""
+def trace(scene, tx, rx, station_turn, users, turns, speed=(0.0, 0.0, 0.0), station=STATION, **how):
+    """Sionna's paths from a station to users with these antennas."""
+    for name in [*scene.transmitters, *scene.receivers]:
+        scene.remove(name)
+    scene.tx_array, scene.rx_array = tx.to_sionna(), rx.to_sionna()
+    scene.add(rt.Transmitter("s", position=station, orientation=[float(x) for x in station_turn]))
+    for n, (user, turn) in enumerate(zip(users, turns)):
+        scene.add(rt.Receiver(f"u{n}", position=[float(x) for x in user], orientation=[float(x) for x in turn], velocity=list(speed)))
+    return rt.PathSolver()(scene, **{"refraction": False, "synthetic_array": True, "seed": 7, "max_num_paths_per_src": 2_000_000, **how})
+
+
+def canyon():
     scene = rt.load_scene(rt.scene.simple_street_canyon)
     scene.frequency = CARRIER
+    return scene
+
+
+def as_traced(paths, ports=ISO_VH, turn=np.zeros(3)) -> RawPaths:
+    return RawPaths.from_sionna(paths, {"frequency_hz": CARRIER, "tx": {"ports": ports.to_dict(), "orientation": np.asarray(turn, float).tolist()}, "rx_ports": ISO_VH.to_dict()})
+
+
+@pytest.mark.parametrize("user", [ArraySpec(pattern="dipole", polarization="V"), ArraySpec(2, 2, 0.5, 0.5, "iso", "VH"), ArraySpec(3, 2, 0.4, 0.7, "tr38901", "cross")], ids=["dipole", "2x2 VH", "3x2 cross"])
+@pytest.mark.parametrize("diffuse", [False, True])
+def test_channels_made_of_paths_equal_those_of_sionna(diffuse, user):
+    """A street canyon: paths traced between isotropic ports, then given the real antennas, against a trace with those antennas.
+    The diffuse pass is traced with the station's own polarisation and orientation."""
+    scene = canyon()
     for m in scene.radio_materials.values():
         m.scattering_coefficient = 0.3
-    station, user, speed = [-33.0, 11.0, 32.0], [-10.0, 0.0, 1.5], [0.0, 1.4, 0.0]
-    at, turned = look_at_orientation(station, user), np.array([0.3, -0.4, 0.2])
+    at, turned, speed = look_at_orientation(STATION, USER), np.array([0.3, -0.4, 0.2]), [0.0, 1.4, 0.0]
     f, times = np.linspace(-9e6, 9e6, 14), np.arange(4) * 1e-3
-    how = dict(max_depth=2 if diffuse else 3, samples_per_src=200_000 if diffuse else 1_000_000, max_num_paths_per_src=2_000_000, los=not diffuse,
-               diffuse_reflection=diffuse, diffraction=not diffuse, refraction=False, synthetic_array=True, seed=7)
-
-    def trace(tx, rx, station_turn, user_turn):
-        for name in [*scene.transmitters, *scene.receivers]:
-            scene.remove(name)
-        scene.tx_array, scene.rx_array = tx.to_sionna(), rx.to_sionna()
-        scene.add(rt.Transmitter("s", position=station, orientation=[float(x) for x in station_turn]))
-        scene.add(rt.Receiver("u", position=user, orientation=[float(x) for x in user_turn], velocity=speed))
-        return rt.PathSolver()(scene, **how)
-    want = trace(PANEL, USER, at, turned).cfr(frequencies=f.astype(np.float32), sampling_frequency=1e3, num_time_steps=4, normalize_delays=False, out_type="numpy")
+    how = dict(max_depth=2 if diffuse else 3, samples_per_src=200_000 if diffuse else 1_000_000, los=not diffuse, diffuse_reflection=diffuse, diffraction=not diffuse, speed=speed)
+    want = trace(scene, PANEL, user, at, [USER], [turned], **how).cfr(frequencies=f.astype(np.float32), sampling_frequency=1e3, num_time_steps=4, normalize_delays=False, out_type="numpy")
     ports, turn = (ArraySpec(pattern="iso", polarization="cross"), at) if diffuse else (ISO_VH, np.zeros(3))
-    raw = RawPaths.from_sionna(trace(ports, ISO_VH, turn, np.zeros(3)), {
-        "frequency_hz": CARRIER, "tx": {"ports": ports.to_dict(), "orientation": turn.tolist()}, "rx_ports": ISO_VH.to_dict()})
-    got = np.asarray(synthesize(raw, PANEL, at, USER, f, times, ue_orientations=[turned], device="numpy"))[0]        # [time, frequency, port]
+    raw = as_traced(trace(scene, ports, ISO_VH, turn, [USER], [np.zeros(3)], **how), ports, turn)
+    got = np.asarray(synthesize(raw, PANEL, at, user, f, times, ue_orientations=[turned], device="numpy"))[0]        # [time, frequency, port]
     want = np.asarray(want)[0, :, 0].transpose(2, 3, 0, 1).reshape(4, 14, -1)                # [user port, station port, time, frequency]
-    assert raw.valid.sum() > 10 and nmse_db(got, want) < -50                                  # Sionna turns the carrier phase in single precision
+    assert raw.valid.sum() > 10 and nmse_db(got, want) < (-45 if diffuse else -70)            # Sionna sums in single precision: -49 to -71 dB from run to run
+
+
+def test_an_antenna_made_of_elements_equals_a_receiver_at_every_element():
+    """The places and angles of the 3GPP phone: each element traced where it is, with its own lobe, against one trace to the centre.
+    What remains is the bend of the waves over the phone."""
+    scene, turned, f = canyon(), np.array([0.7, 0.5, -0.3]), np.linspace(-9e6, 9e6, 7)
+    low = [0.0, 0.0, 8.0]                                                                     # between the walls, for reflections off them
+    at = look_at_orientation(low, USER)
+    phone = Antenna.of(build("handheld", {}, CARRIER)["antenna"], WAVELENGTH)
+    phone = Antenna(tuple(replace(e, pattern="tr38901") for e in phone.elements))             # Sionna does not have the phone's own lobe
+    how = dict(max_depth=3, samples_per_src=1_000_000, los=True, diffuse_reflection=False, diffraction=False, station=low)
+    R = rotation(turned)
+    places = np.asarray(USER) + phone.positions @ R.T
+    turns = angles(R @ rotation(np.radians([e.orientation_deg for e in phone.elements])))
+    each = trace(scene, PANEL, ArraySpec(pattern="tr38901", polarization="V"), at, places, turns, **how)
+    want = np.asarray(each.cfr(frequencies=f.astype(np.float32), normalize_delays=False, out_type="numpy"))[:, 0, 0, :, 0].transpose(2, 0, 1)
+    raw = as_traced(trace(scene, ISO_VH, ISO_VH, np.zeros(3), [USER], [np.zeros(3)], **how))
+    got = np.asarray(synthesize(raw, PANEL, at, phone, f, ue_orientations=[turned], device="numpy"))[0, 0].reshape(7, 8, 64)
+    print("NMSE of the phone against a receiver at every element:", nmse_db(got, want))
+    assert raw.valid.sum() > 5 and nmse_db(got, want) < -25

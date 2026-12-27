@@ -110,6 +110,15 @@ def count(job) -> tuple[int, int]:
     return max(len(json.loads(agents.read_text(encoding="utf-8"))["ues"]), 1), stations
 
 
+def _sharing(job) -> int:
+    """The stations that need no launches of their own for main paths, because another one stands at the same point, as the sectors of a site do."""
+    try:
+        points = [tuple(map(float, s["position"])) for s in job.stations()]
+    except (OSError, RuntimeError, ValueError):                                         # a run is judged where its site is not: the sectors are in the job
+        return sum((s.get("sectors") or 1) - 1 for s in job["stations"] or [] if isinstance(s, dict))
+    return len(points) - len(set(points))
+
+
 def _launch_s(job, number: int, users: int, m: dict) -> float:
     """One round of launches of the first or third pass, from one station to all users."""
     trace = job.trace(number)
@@ -191,7 +200,7 @@ def step_seconds(job, users: int, stations: int, m: dict = MEASURED, groups: lis
 def _moving(job, users: int, stations: int, m: dict, groups: list[int]) -> tuple[dict, float]:
     ms, links = job["window.stop_ms"] - job["window.start_ms"], users * stations
     instants, previews, step = ms / job["solve_ms"] + 1, (ms // job["preview_ms"] + 1) * links, step_seconds(job, users, stations, m, groups)
-    parts = {"finding paths": (ms // job["discovery_ms"] + 1) * stations * step["launch"], "paths from the users' end": (ms // job["discovery_ms"] + 1) * step["launch from users"],
+    parts = {"finding paths": (ms // job["discovery_ms"] + 1) * max(stations - _sharing(job), 1) * step["launch"], "paths from the users' end": (ms // job["discovery_ms"] + 1) * step["launch from users"],
              "solving them": instants * step["solve"]}
     size = m["copies_bytes"] + links * (instants * m["path_bytes"] * _more_paths(job, m) * min(1.0, job["solve_ms"]) ** m["finer"] + math.ceil(ms / job["block_ms"]) * m["block_bytes"]
                                          + ms / 1000 * m["chain_bytes"]) + previews * m["preview_bytes"]

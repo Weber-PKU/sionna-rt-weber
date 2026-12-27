@@ -1,0 +1,985 @@
+{
+ "library_version": 4,
+ "bands": [
+  {
+   "id": "2.6",
+   "label": "2.6 GHz",
+   "carrier_hz": 2600000000,
+   "what": "5G mid band, n41."
+  },
+  {
+   "id": "3.5",
+   "label": "3.5 GHz",
+   "carrier_hz": 3500000000,
+   "what": "5G mid band, n78. The library was made for it and checked most here."
+  },
+  {
+   "id": "4.9",
+   "label": "4.9 GHz",
+   "carrier_hz": 4900000000,
+   "what": "5G mid band, n79."
+  },
+  {
+   "id": "7",
+   "label": "7 GHz",
+   "carrier_hz": 7000000000,
+   "what": "3GPP calibrates its channel model here since Release 19."
+  },
+  {
+   "id": "15",
+   "label": "15 GHz",
+   "carrier_hz": 15000000000,
+   "what": "3GPP's optional point of calibration. Scattering, windows and trees are rough: compare settings, do not take levels as those of a real place."
+  },
+  {
+   "id": "28",
+   "label": "28 GHz",
+   "carrier_hz": 28000000000,
+   "what": "The usual millimetre-wave band, n257. As rough as 15 GHz."
+  }
+ ],
+ "entries": {
+  "brick_wall": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "estimated",
+     "source": "NIST_ER2026",
+     "note": "the value of 28 GHz, the nearest band with a measurement"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "measured",
+     "source": "NIST_ER2026"
+    }
+   }
+  },
+  "concrete_wall": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "estimated",
+     "source": "SJTU28_2025",
+     "note": "the value of 28 GHz, the nearest band with a measurement"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "estimated",
+     "source": "SJTU28_2025",
+     "note": "measured on smooth stone and rendered walls, not on bare concrete"
+    }
+   }
+  },
+  "window_glass": {
+   "2.6": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "coated_glass": {
+   "2.6": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "P2040",
+    "note": "the sheet that stands for a glazing of 6 mm glass, 12 mm air and 6 mm glass, which is assumed; the glass is that of the standard; the coating of 10 ohm per square is assumed, the same at every band",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "architectural_metal": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "measured",
+     "source": "SJTU28_2025"
+    }
+   }
+  },
+  "street_clutter_metal": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "asphalt_road": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "estimated",
+     "source": "SARABANDI1997",
+     "note": "from a measured roughness of 0.34 mm, not from scattering"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "library validity [1, 40] GHz matches P.2040-4",
+    "scattering": {
+     "kind": "estimated",
+     "source": "SARABANDI1997",
+     "note": "from a measured roughness of 0.34 mm, not from scattering"
+    }
+   }
+  },
+  "concrete_ground": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "lawn_ground": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "P.527-6 loam at the matched moisture gives eps_r 13.3, sigma 0.25 S/m",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "P.527-6 loam at the matched moisture gives eps_r 13.2, sigma 0.38 S/m",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "P.527-6 loam at the matched moisture gives eps_r 12.9, sigma 0.63 S/m",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "P.527-6 loam at the matched moisture gives eps_r 12.2, sigma 1.10 S/m",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P527",
+    "note": "loam with 0.227 m3/m3 of water",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P527",
+    "note": "loam with 0.227 m3/m3 of water",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "tree_wood": {
+   "2.6": {
+    "kind": "formula",
+    "source": "ULABY1987",
+    "note": "living sapwood",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "ULABY1987",
+    "note": "living sapwood",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "ULABY1987",
+    "note": "living sapwood",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "ULABY1987",
+    "note": "living sapwood",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "ULABY1987",
+    "note": "living sapwood",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "ULABY1987",
+    "note": "living sapwood, beyond the 20 GHz of the formula",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "glass_shelter": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "human_tissue": {
+   "2.6": {
+    "kind": "formula",
+    "source": "GABRIEL1996",
+    "note": "muscle",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "GABRIEL1996",
+    "note": "muscle",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "GABRIEL1996",
+    "note": "dry skin",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "GABRIEL1996",
+    "note": "dry skin",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "GABRIEL1996",
+    "note": "dry skin",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "GABRIEL1996",
+    "note": "dry skin",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "vehicle_metal": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "good conductor; value independent of band for any practical purpose",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "vehicle_glass": {
+   "2.6": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "formula",
+    "source": "P2040",
+    "note": "one pane of 4 mm",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "vehicle_film_glass": {
+   "2.6": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "3M_EMI",
+    "note": "a film of 150 ohm per square, chosen after a bulletin that measured 6 to 8 dB up to 4.5 GHz",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  },
+  "vehicle_coated_glass": {
+   "2.6": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "3.5": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "4.9": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "7": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "15": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   },
+   "28": {
+    "kind": "estimated",
+    "source": "LIB_V3",
+    "note": "layer of 3 ohm per square; not measured",
+    "scattering": {
+     "kind": "assumed",
+     "source": "LIB_V3"
+    }
+   }
+  }
+ },
+ "sources": {
+  "3M_EMI": {
+   "title": "Electromagnetic Interference (EMI), Technical Bulletin, revision A",
+   "year": 2019,
+   "where": "test results table (ASTM D4935, 0.1-4.5 GHz)",
+   "url": "https://multimedia.3m.com/mws/media/1704860O/electromagnetic-interference.pdf",
+   "read": "full"
+  },
+  "GABRIEL1996": {
+   "title": "Compilation of the dielectric properties of body tissues at RF and microwave frequencies",
+   "year": 1996,
+   "where": "Report AL/OE-TR-1996-0037, Appendix C table (IFAC-CNR copy)",
+   "url": "https://niremf.ifac.cnr.it/docs/DIELECTRIC/AppendixC.html",
+   "read": "table seen"
+  },
+  "LIB_V3": {
+   "title": "Our own choice, with its reasons in library_v3.yaml",
+   "year": 2026,
+   "where": "library_v3.yaml",
+   "url": null,
+   "read": "full"
+  },
+  "NIST_ER2026": {
+   "title": "Super-resolution experimental validation and polarimetric extension of the effective roughness diffuse scattering models",
+   "year": 2026,
+   "where": "arXiv:2605.31267, Table IV, Fig. 7 (preprint)",
+   "url": "https://arxiv.org/pdf/2605.31267",
+   "read": "table seen"
+  },
+  "P2040": {
+   "title": "Effects of building materials and structures on radiowave propagation in the range of 1 MHz to 450 GHz",
+   "year": 2025,
+   "where": "Rec. P.2040-4 (09/2025), Table 3, eqs 57-59",
+   "url": "https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.2040-4-202509-I!!PDF-E.pdf",
+   "read": "table seen"
+  },
+  "P527": {
+   "title": "Electrical characteristics of the surface of the Earth",
+   "year": 2021,
+   "where": "Rec. P.527-6, § 5.1.1, 5.2 (eqs 57-70, Table 2), 5.3 (eqs 71-77)",
+   "url": "https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.527-6-202109-I!!PDF-E.pdf",
+   "read": "table seen"
+  },
+  "SARABANDI1997": {
+   "title": "Modeling and measurements of scattering from road surfaces at millimeter-wave frequencies",
+   "year": 1997,
+   "where": "IEEE Trans. Antennas Propag. 45(11), measurement section (rms height 0.34 mm, correlation length 4.2 mm)",
+   "url": "https://web.eecs.umich.edu/~saraband/KSIEEE/J68IEEETAPNov97SarabandiNashashibi.pdf",
+   "read": "table seen"
+  },
+  "SJTU28_2025": {
+   "title": "Measurement and analysis of scattering from building surfaces at millimeter-wave frequency",
+   "year": 2025,
+   "where": "arXiv:2502.00699, Tables I, II (28 GHz)",
+   "url": "https://arxiv.org/pdf/2502.00699",
+   "read": "table seen"
+  },
+  "ULABY1987": {
+   "title": "Microwave dielectric spectrum of vegetation - Part II: dual-dispersion model",
+   "year": 1987,
+   "where": "IEEE Trans. Geosci. Remote Sens. GE-25(5)",
+   "url": "https://doi.org/10.1109/TGRS.1987.289833",
+   "read": "abstract only"
+  }
+ }
+}

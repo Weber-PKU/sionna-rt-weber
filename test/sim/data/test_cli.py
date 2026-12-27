@@ -45,7 +45,7 @@ def test_options_and_describe(site):  # noqa: F811
     for name, rows in (("links_v10", users["probes"]), ("a_corner", users["probes"][:2]), ("links_v11", [{"bs": "A", "point": 0, "id": 0, "position": [0, 0, 1]}])):     # the last: not of this version
         (site / f"channels/x/{name}.json").write_text(json.dumps({**users, "probes": rows}))
     o = json.loads(sim("options"))
-    assert o["interface"] == 7 and [s["name"] for s in o["station_list"]] == ["A", "B"] and o["station_list"][0]["panel"]["num_cols"] == 8
+    assert o["interface"] == 9 and [s["name"] for s in o["station_list"]] == ["A", "B"] and o["station_list"][0]["panel"]["num_cols"] == 8
     assert [(f["file"], f["users"]) for f in o["users_files"]] == [("channels/x/links_v10.json", 3), ("channels/x/links_v1.json", 3), ("channels/x/a_corner.json", 1)]
     assert o["users_files"][0]["stations"] == ["A", "B"] and {f["path"] for f in o["fields"]} > {"solve_ms", "points"}
     assert "foliage" not in o["tracked"] and "foliage" not in o["static"]

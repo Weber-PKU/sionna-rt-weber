@@ -35,7 +35,7 @@ from .channel import Antennas, Channels
 from .exportlock import Busy
 from .files import now, read_json, strict, write_json, write_whole
 from .formats import EXPORT
-from .metrics import strongest_layer
+from .metrics import LAYER, strongest_layer
 from .run import Run
 from .site import code_version, engine_version
 
@@ -51,8 +51,8 @@ class LinkFiles:
     """Layout "links": one array per link, on disk while it is filled, so its size is no limit."""
 
     def __init__(self, plan: xs.Plan, out: Path, state: dict | None):
-        self.files = {str(l["id"]): f"H_link{l['id']}.npy" for l in plan.links}
-        self.H = {l["id"]: _array(out / self.files[str(l["id"])], plan.shape, state is not None) for l in plan.links}
+        self.files = {str(l["id"]): f"H_link{l['id']}.npy" for l in plan.written}
+        self.H = {l["id"]: _array(out / self.files[str(l["id"])], plan.shape_of(l["station"]), state is not None) for l in plan.written}
 
     def put(self, c):
         self.H[c.link["id"]][c.time] = c.H
@@ -85,7 +85,7 @@ class DatasetFile:
     def put(self, c):
         episode, tick = divmod(c.time, self.plan.ticks_per_episode)
         episode, user = self.first[c.link["station"]] + episode, self.row[c.link["id"]]
-        self.H[episode, tick, user] = c.H if self.plan.user_ports == "both" else strongest_layer(c.H) if c.H.shape[1] == 2 else c.H[:, 0]
+        self.H[episode, tick, user] = c.H if self.plan.user_ports == "both" else strongest_layer(c.H)
         self.speed[episode, user] += c.speed
 
     def flush(self) -> dict:
@@ -103,14 +103,15 @@ class DatasetFile:
                    "scenarios": [site], **({} if gain is None else {"station_gain": torch.from_numpy(gain.of_episodes())})}
         write_whole(self.out / f"{p.split}.pt", lambda f: torch.save(content, f))
         del self.H, content
-        combined = p.ue_element.num_slants > 1 and p.user_ports == "combined"
+        combined = p.ue_array.num_ports > 1 and p.user_ports == "combined"
         write_json(self.out / f"{p.split}_meta.json", [{
             "scenario": site, "carrier_frequency": run.info["frequency_hz"], "subcarrier_spacing": p.scs_hz, "num_prb": p.num_prb,
-            "rbg_size": p.rbg_size, "num_users": p.shape[2], "bs_rows": p.bs_array.num_rows, "bs_cols": p.bs_array.num_cols,
-            "num_tti": p.shape[1], "tti_s": p.step_ms * 1e-3, "num_episodes": p.shape[0], "axes": p.axes, "bs_array": p.bs_array.to_dict(),
-            "ut_array": p.ue_element.to_dict(), "ut_combining": "strongest receive direction per RBG and tick, one layer" if combined else None,
+            "rbg_size": p.rbg_size, "num_users": p.shape[2], "bs_rows": _common(p, "num_rows"), "bs_cols": _common(p, "num_cols"),
+            "num_tti": p.shape[1], "tti_s": p.step_ms * 1e-3, "num_episodes": p.shape[0], "axes": p.axes, "bs_array": _shared(p),
+            "ut_array": p.ue_array.to_dict(), **_own_antennas(p, "bs_arrays"), "ut_combining": "strongest receive direction per RBG and tick, one layer" if combined else None,
             "source": "ray tracing", "run": run.name, "episodes": p.episodes, "ue_ids": {s: [l["ue"] for l in v] for s, v in p.users.items()},
-            **({} if gain is None else {"station_gain": {"axes": ["episode", "user", "station"], "stations": p.gain_stations, "means": GAIN_MEANS}}),
+            **({} if gain is None else {"station_gain": {"axes": ["episode", "user", "station"], "stations": p.gain_cells, "means": GAIN_MEANS,
+                                 **({"antennas": _of_others(p)} if p.own_antennas and _of_others(p) else {})}}), **_joined_sites(p),
             "power_scale": "none: H holds the physical path gain. No transmit power, noise or other-cell interference is folded in"}])
         return {"dataset": f"{p.split}.pt", "meta": f"{p.split}_meta.json"}
 
@@ -128,12 +129,15 @@ class StationGain:
 
     def __init__(self, plan: xs.Plan, out: Path, resume: bool):
         self.plan, self.path = plan, out / (GAIN if plan.layout == "links" else f"{plan.split}.gain.H.tmp.npy")
-        self.user, self.station = ({x: k for k, x in enumerate(names)} for names in (plan.gain_users, plan.gain_stations))
+        self.user, self.station = ({x: k for k, x in enumerate(names)} for names in (plan.gain_users, plan.gain_cells))
         self.G = _array(self.path, (len(plan.ticks), len(self.user), len(self.station)), resume, np.float32)
         if not resume:                                        # a user who is absent receives nothing; a link that the run does not have is unknown
             self.G[:] = np.nan
-            for l in [*plan.links, *plan.others]:
-                self.G[:, self.user[l["ue"]], self.station[l["station"]]] = 0
+            has = {(l["ue"], l["station"]) for l in [*plan.links, *plan.others]}
+            for ue, station in has:
+                cell = plan.cell(station)
+                if all((ue, s) in has for s in plan.sites.get(cell, [station])):
+                    self.G[:, self.user[ue], self.station[cell]] = 0
 
     def put(self, c):
         self.G[c.time, self.user[c.link["ue"]], self.station[c.link["station"]]] = (np.abs(c.H) ** 2).mean(dtype=float)
@@ -205,7 +209,7 @@ def channels_of(run: Run, plan: xs.Plan) -> Channels:
     """What computes the channels a plan asks for."""
     names = xs.material_names(run.objects)
     keep = (lambda types, objects: plan.keep(types, objects, names)) if plan.filters else None
-    antennas = Antennas(plan.bs_array, plan.ue_element, plan.bs_orientation, plan.ue_orientation, plan.tau_ref)
+    antennas = Antennas(plan.bs_array, plan.ue_array, plan.bs_orientation, plan.ue_orientation, plan.tau_ref, plan.own_antennas)
     return Channels(run, antennas, plan.freqs, plan.passes, plan.solves_diffuse, keep, plan.device)
 
 
@@ -216,13 +220,38 @@ def _by_station(plan: xs.Plan) -> list[tuple[str, list]]:
     return list(stations.items())
 
 
+def _by_cell(plan: xs.Plan) -> list[list[tuple[str, list]]]:
+    """The stations with their links, those together that are written as one, in the order of its ports."""
+    cells = {}
+    for station, links in _by_station(plan):
+        cells.setdefault(plan.cell(station), {})[station] = links
+    return [[(s, of.get(s, [])) for s in plan.sites.get(cell, of)] for cell, of in cells.items()]
+
+
+def _as_one(cell: str, parts: list[list]) -> list:
+    """The LinkChannels of the sectors of a site as those of one station. A user without a link to one of them, which only the links for
+    station_gain can be, has none to the site."""
+    if len(parts) == 1:
+        return parts[0]
+    others, whole = [{(c.link["ue"], c.time): c for c in part} for part in parts[1:]], []
+    for c in parts[0]:
+        rest = [of.get((c.link["ue"], c.time)) for of in others]
+        if None in rest:
+            continue
+        c.link = {**c.link, "station": cell}
+        if c.H is not None:
+            c.H = np.concatenate([c.H, *(x.H for x in rest)], -1)
+        whole.append(c)
+    return whole
+
+
 class _Export:
     """One export from its first or last checkpoint to its end: station by station, time by time. At a checkpoint the files are
     flushed and state.json says how far they are complete; what came after is done again, with the same result."""
 
     def __init__(self, run: Run, plan: xs.Plan, out: Path, record: dict):
         self.run, self.plan, self.out, self.record = run, plan, out, record
-        self.begin, self.stations = time.time(), _by_station(plan)
+        self.begin, self.stations = time.time(), _by_cell(plan)
         old = _state(run, out)
         self.at = (old["station"], old["tick"]) if old else (0, 0)
         self.done, self.absent, self.before = (old["done"], old["absent"], old["seconds"]) if old else (0, 0, 0.0)
@@ -242,24 +271,26 @@ class _Export:
         for s in range(self.at[0], len(self.stations)):
             i = self.at[1] if s == self.at[0] else 0
             while i < len(times):
-                self._some(*self.stations[s], times[i:i + self.batch], i)
+                self._some(self.stations[s], times[i:i + self.batch], i)
                 i = min(i + self.batch, len(times))
                 self._note(s, i, last=i == len(times))
         self._finish()
 
-    def _some(self, station: str, links: list, times: list, first: int):
-        found = self.channels.at(station, links, times, self.sink is not None)
-        for c in found:
-            exported, tick = c.link["id"] in self.exported, times[c.time]
-            if exported and self.tables is not None:
-                self.tables.add(c.link["id"], tick, c.paths)
+    def _some(self, stations: list[tuple[str, list]], times: list, first: int):
+        parts = [self.channels.at(station, links, times, self.sink is not None) for station, links in stations]
+        found = [c for part in parts for c in part]
+        self.done += sum(len(links) for _, links in stations) * len(times)
+        self.absent += sum(l["id"] in self.exported for _, links in stations for l in links) * len(times) - sum(c.link["id"] in self.exported for c in found)
+        for c in found if self.tables is not None else ():
+            if c.link["id"] in self.exported:
+                self.tables.add(c.link["id"], times[c.time], c.paths)
+        for c in _as_one(self.plan.cell(stations[0][0]), parts):
+            exported = c.link["id"] in self.exported
             c.time += first
             if exported and self.sink is not None:
                 self.sink.put(c)
             if self.gain is not None:
                 self.gain.put(c)
-        self.done += len(links) * len(times)
-        self.absent += sum(l["id"] in self.exported for l in links) * len(times) - sum(c.link["id"] in self.exported for c in found)
 
     def _note(self, station: int, tick: int, last: bool):
         """Write a checkpoint and the progress when they are due."""
@@ -320,8 +351,20 @@ def export_run(folder, request: dict, out) -> dict:
         return _export(folder, request, Path(out))
 
 
+def _as_json(request: dict) -> dict:
+    """The request as a file holds it. A number that no file can hold is refused: it would be taken for a field left out."""
+    def look(x, where: str):
+        x = x.tolist() if isinstance(x, (np.ndarray, np.generic)) else x
+        for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, (list, tuple)) else ():
+            look(v, f"{where}.{k}" if where else str(k))
+        if isinstance(x, float) and not np.isfinite(x):
+            raise xs.ExportError(f"{where} must be a finite number, got {x!r}")
+    look(request, "")
+    return strict(request)
+
+
 def _export(folder, request: dict, out: Path) -> dict:
-    run, request = Run.open(folder), strict(request)
+    run, request = Run.open(folder), _as_json(request)
     old = _earlier(out, run, request)
     record = {"format": EXPORT, "status": "running", "created": old.get("created") or now(), "request": request,
               "run": {**run.identity, "frequency_hz": run.info["frequency_hz"]},
@@ -334,7 +377,10 @@ def _export(folder, request: dict, out: Path) -> dict:
         if not old:
             write_json(out / "export.json", {**record, "status": "error", "error": str(e), "finished": now()})
         raise
-    changed = [k for k in _resolved(plan) if k in old and old[k] != strict(record[k])]
+    meant = lambda r, k: {**r[k], "port_order": None} if k == "antennas" else r[k]                 # that is a sentence for people
+    changed = [k for k in _resolved(plan) if k in old and meant(old, k) != meant(strict(record), k)]
+    if old and old.get("status") != "done" and (out / "state.json").exists() and old.get("layer") != record.get("layer"):
+        changed.append("how a user's ports make one layer")
     if changed:
         raise xs.ExportError(f"{out} was made when the same request meant something else ({', '.join(changed)}); give a new folder")
     if old.get("status") == "done":
@@ -441,7 +487,7 @@ def _wrong_in(file: Path, shape, dtype=np.complex64) -> list[str]:
                 z.files
         elif file.suffix == ".npy":
             H = np.load(file, mmap_mode="r")
-            if H.dtype != dtype or shape and list(H.shape) != list(shape):
+            if H.dtype != dtype or shape and (len(H.shape) != len(shape) or any(w is not None and w != n for n, w in zip(H.shape, shape))):
                 return [f"holds {H.dtype} {list(H.shape)} instead of {np.dtype(dtype)} {list(shape or [])}"]
         elif file.suffix == ".pt" and shape and file.stat().st_size < 8 * np.prod(shape, dtype=np.int64):
             return ["is shorter than its channels"]
@@ -455,19 +501,55 @@ def plan_for(run: Run, request: dict) -> xs.Plan:
     return xs.plan(run.info, run.links, list(run.stations.values()), run.objects, request)
 
 
+def _common(p: xs.Plan, name: str):
+    """Rows or columns of the exported stations, None where they differ, are not in rows and columns or are those of one sector of several."""
+    if any(l["station"] in p.sites for l in p.written):
+        return None
+    each = {getattr(a, name, None) for a in p.antennas.values()}
+    return each.pop() if len(each) == 1 else None
+
+
+def _shared(p: xs.Plan) -> dict | None:
+    """The antenna of the exported stations that have none of their own; if all have, the one they share, or None."""
+    if any(s not in p.own_antennas for s in p.antennas):
+        return p.bs_array.to_dict()
+    each = list(p.antennas.values())
+    return each[0].to_dict() if all(a == each[0] for a in each) else None
+
+
+def _of_others(p: xs.Plan) -> dict:
+    """The antennas of the stations that are computed for station_gain only."""
+    turned = lambda o: None if o is None else o.tolist()
+    return {s: {**p.antenna(s)[0].to_dict(), "orientation_rad": turned(p.antenna(s)[1])} for s in sorted({l["station"] for l in p.others} - set(p.antennas))}
+
+
+def _own_antennas(p: xs.Plan, name: str) -> dict:
+    """{name: {station: its antenna}} for the stations that have one of their own, nothing if none has."""
+    own = {s: {**a.to_dict(), "orientation_rad": None if o is None else o.tolist()} for s, (a, o) in p.own_antennas.items()}
+    return {name: own} if own else {}
+
+
+def _joined_sites(p: xs.Plan) -> dict:
+    """What a reader must know where sectors are joined: whose ports follow each other in the channels of a site."""
+    named = {l["station"] for l in p.written} | set(p.gain_cells)
+    return {"joined_sectors": {site: [{"station": s, "ports": p.antenna(s)[0].num_ports} for s in sectors] for site, sectors in p.sites.items() if site in named}} if p.sites else {}
+
+
 def _resolved(p: xs.Plan) -> dict:
     """What a request was resolved to, as export.json records it."""
     facts, angles = p.summary()["facts"], lambda o: None if o is None else o.tolist()
     return {"channels": p.channels, "paths": p.paths, "layout": p.layout, "shape": p.shape, "axes": p.axes, "diffuse": p.diffuse, "filters": p.filters,
             "ticks": {"start_ms": p.ticks[0], "stop_ms": p.ticks[-1], "step_ms": p.step_ms, "count": len(p.ticks)},
-            "links": [{k: l[k] for k in ("id", "station", "ue")} for l in p.links],
+            "links": [{k: l[k] for k in ("id", "station", "ue", "sectors") if k in l} for l in p.written], **_joined_sites(p),
             **({"station_gain": {"axes": ["tick", "user", "station"] if p.layout == "links" else ["episode", "user", "station"],
-                                 "shape": [len(p.ticks), len(p.gain_users), len(p.gain_stations)] if p.layout == "links" else [len(p.episodes), p.shape[2], len(p.gain_stations)],
-                                 **({"users": p.gain_users} if p.layout == "links" else {}), "stations": p.gain_stations, "means": GAIN_MEANS}} if p.station_gain else {}),
+                                 "shape": [len(p.ticks), len(p.gain_users), len(p.gain_cells)] if p.layout == "links" else [len(p.episodes), p.shape[2], len(p.gain_cells)],
+                                 **({"users": p.gain_users} if p.layout == "links" else {}), "stations": p.gain_cells, "means": GAIN_MEANS,
+                                 **({"antennas": _of_others(p)} if p.own_antennas and _of_others(p) else {})}} if p.station_gain else {}),
             "grid": {"at": p.freq, **{k: facts[k] for k in ("carrier_hz", "bandwidth_hz", "num_prb", "scs_hz", "rbg_size", "spacing_hz")},
                      "freqs_hz": p.freqs.tolist()},
-            "antennas": {"station": p.bs_array.to_dict(), "ue": p.ue_element.to_dict(), "tau_ref": p.tau_ref,
-                         "station_orientation_rad": angles(p.bs_orientation), "ue_orientation_rad": angles(p.ue_orientation), "port_order": xs.PORT_ORDER}}
+            **({"layer": LAYER} if p.layout == "dataset" and p.user_ports == "combined" and p.ue_array.num_ports > 1 else {}),
+            "antennas": {"station": _shared(p), "ue": p.ue_array.to_dict(), "tau_ref": p.tau_ref, **_own_antennas(p, "stations"),
+                         "station_orientation_rad": angles(p.bs_orientation) if set(p.antennas) - set(p.own_antennas) else None, "ue_orientation_rad": angles(p.ue_orientation), "port_order": xs.PORT_ORDER}}
 
 
 # ------------------------------------------------------------------------------------------------ a trial

@@ -97,7 +97,7 @@ def test_a_job_takes_the_crowns_of_its_scene_and_a_run_keeps_them(site, monkeypa
 
 @pytest.mark.parametrize("foliage, more, says", [
     ({"model": "itu"}, {}, "needs model"), ({"model": "crowns", "season": "spring"}, {}, "season"), ({"model": "crowns", "leaves": 3}, {}, "does not know leaves"),
-    ({"model": "crowns"}, {"system.carrier_hz": 28e9}, "28 GHz"), ({"model": "crowns"}, {"scene.file": "munich"}, "needs a file with crowns")])
+    ({"model": "crowns"}, {"scene.file": "munich"}, "needs a file with crowns")])
 def test_what_cannot_be_done_is_said(site, foliage, more, says):
     with pytest.raises(ValueError, match=says):
         make_modifiers(Job(site, foliage=foliage, **more))
@@ -114,3 +114,9 @@ def test_a_scene_file_or_an_absolute_path_needs_no_site(tmp_path, monkeypatch):
     for name, more in (("crowns.json", {"scene.file": "munich"}), (str(file), {"scene.file": "munich"}), (str(file), {})):
         crowns, = make_modifiers(Homeless(None, foliage={"model": "crowns", "crowns": name}, **more))
         assert crowns.center.tolist() == [[0, 0, 5]] and crowns.source.endswith("crowns.json")
+
+
+@pytest.mark.parametrize("season, ghz, loss, limit", [("leaf", 3.5, 1.3, 20), ("leaf", 7, 1.3, 20), ("leaf", 15, 1.8, 30), ("leaf", 28, 2.7, 30), ("leaf", 60, 2.7, 30), ("bare", 28, 1.1, 30)])
+def test_crowns_take_more_at_higher_bands(site, season, ghz, loss, limit):
+    made, = make_modifiers(Job(site, foliage={"model": "crowns", "season": season}, **{"system.carrier_hz": ghz * 1e9}))
+    assert (made.db_per_m, made.max_db) == (loss, limit)

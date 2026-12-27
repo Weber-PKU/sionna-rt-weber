@@ -52,7 +52,7 @@ def test_a_port_that_does_not_span_the_antenna_is_refused(device):
     with pytest.raises(ValueError, match="not spanned"):
         synth.synthesize_rows(np.zeros(n, int), np.ones((n, 2, 1)), np.zeros(n), np.zeros(n), k, k, 1, frequency_hz=3.5e9,
                               traced_tx=ArraySpec(polarization="V"), traced_tx_orientation=np.zeros(3), traced_rx=ArraySpec(polarization="VH"),
-                              bs_array=ArraySpec(polarization="cross"), bs_orientation=np.zeros(3), ue_element=ArraySpec(polarization="V"),
+                              bs_array=ArraySpec(polarization="cross"), bs_orientation=np.zeros(3), ue_array=ArraySpec(polarization="V"),
                               ue_orientations=np.zeros((1, 3)), freqs_bb=[0.0], device=device)
 
 
@@ -63,7 +63,7 @@ def test_rows_sum_per_link(device):
         pytest.importorskip("torch")
     n = 30; k = directions(n); a = RNG.normal(size=(n, 2, 2)) + 1j * RNG.normal(size=(n, 2, 2))
     kw = dict(frequency_hz=3.5e9, traced_tx=ArraySpec(polarization="VH"), traced_tx_orientation=np.zeros(3), traced_rx=ArraySpec(polarization="VH"),
-              bs_array=ArraySpec(2, 4, 0.5, 0.5, "tr38901", "cross"), bs_orientation=[0.3, 0.2, 0], ue_element=ArraySpec(polarization="cross"),
+              bs_array=ArraySpec(2, 4, 0.5, 0.5, "tr38901", "cross"), bs_orientation=[0.3, 0.2, 0], ue_array=ArraySpec(polarization="cross"),
               freqs_bb=[-1e6, 0, 1e6], times=(0.0, 1e-3), device=device)
     tau, fd = RNG.uniform(1e-7, 1e-6, n), RNG.normal(size=n) * 50; turn = RNG.uniform(-1, 1, (3, 3)); link = np.r_[np.zeros(12, int), np.full(18, 2)]
     H = np.asarray(synth.synthesize_rows(link, a, tau, fd, k, k, 3, ue_orientations=turn, **kw))

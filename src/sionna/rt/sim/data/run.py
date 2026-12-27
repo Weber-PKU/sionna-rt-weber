@@ -24,7 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from . import clock
-from .devices import ISO_VH, ArraySpec
+from .antenna import Antenna, check_array, three_numbers
+from .devices import ISO_VH, ArraySpec, wavelength
 from .files import with_extension
 from .formats import MOVING, STILL
 from .rawpaths import RawPaths
@@ -202,25 +203,28 @@ class Run:
         s = self.info["system"]
         return ArraySpec.from_dict(s["panel"]), ArraySpec.from_dict(s["ue"])
 
-    def channel(self, link: int, t_ms=None, *, bs: ArraySpec | dict | None = None, ue: ArraySpec | dict | None = None, freq="rbg",
+    def channel(self, link: int, t_ms=None, *, bs: ArraySpec | Antenna | dict | None = None, ue: ArraySpec | Antenna | dict | None = None, freq="rbg",
                 bs_orientation=None, ue_orientation=None, passes: tuple | None = None, tau_ref: str = "absolute", device: str = "numpy") -> np.ndarray:
         """The channel [frequency, user port, station port] of a link at t_ms, or [time, ...] for a list of times.
 
-        bs, ue            antennas: an ArraySpec, or the fields that differ from the run's, such as {"num_rows": 8}
+        bs, ue            antennas: an ArraySpec, the fields that differ from the run's, such as {"num_rows": 2, "num_cols": 2}, or
+                          elements: an Antenna, or a dictionary {"elements": [...], "unit": "m"} (antenna.py, presets.py)
         freq              frequencies in Hz from the carrier, or "rbg" or "prb" for the centres of the run's own grid
-        bs_orientation, ue_orientation   yaw, pitch, roll in rad instead of the station's and the user's own
+        bs_orientation, ue_orientation   yaw, pitch, roll in rad instead of the station's and the user's own; or orientation_deg in bs, ue
         passes            the passes that make the channel, by default all. The stored diffuse paths (2; in a moving run the
                           strongest) hold only for the polarisation and orientation the station was traced with; for others
                           leave them out with passes=(1, 3)
         tau_ref           "absolute" keeps the delay of every path, "los" counts from the straight distance
         device            "numpy", or "cpu" or "cuda" for torch"""
         from .channel import Antennas, Channels, grid
-        panel, element = self.antennas()
-        antennas = Antennas(_antenna(panel, bs), _antenna(element, ue).element(), _angles(bs_orientation), _angles(ue_orientation), tau_ref)
+        (panel, element), lam = self.antennas(), wavelength(float(self.info["frequency_hz"]))
+        (bs, bs_orientation), (ue, ue_orientation) = _turned(bs, bs_orientation, "bs"), _turned(ue, ue_orientation, "ue")
+        antennas = Antennas(_antenna(panel, bs, lam), _antenna(element, ue, lam), _angles(bs_orientation), _angles(ue_orientation), tau_ref)
         times = np.atleast_1d(self.times_ms[0] if t_ms is None else t_ms).tolist()
         make = Channels(self, antennas, grid(self.info["system"], freq), passes, device=device)
-        H = np.zeros((len(times), *make.shape), np.complex64)
-        for c in make.at(self.link(link)["station"], [self.link(link)], times):
+        station = self.link(link)["station"]
+        H = np.zeros((len(times), *make.shape(station)), np.complex64)
+        for c in make.at(station, [self.link(link)], times):
             H[c.time] = c.H
         return H if np.ndim(t_ms) else H[0]
 
@@ -241,12 +245,34 @@ class Run:
             return dict(z)
 
 
-def _antenna(own: ArraySpec, ask) -> ArraySpec:
-    return ask if isinstance(ask, ArraySpec) else ArraySpec.from_dict({**own.to_dict(), **(ask or {})})
+def _antenna(own: ArraySpec, ask, lam: float) -> ArraySpec | Antenna:
+    if isinstance(ask, Antenna):
+        return ask
+    if not isinstance(ask, ArraySpec):
+        ask = {k: v for k, v in (ask or {}).items() if v is not None}
+        if "elements" in ask:
+            return Antenna.of(ask, lam)
+        ask = ArraySpec.from_dict({**own.to_dict(), **ask})
+    check_array(ask)
+    return ask
+
+
+def _turned(ask, orientation, name: str) -> tuple:
+    """An antenna as asked for without its orientation_deg, and the orientation in rad."""
+    if not isinstance(ask, dict) or ask.get("orientation_deg") is None:
+        return ({k: v for k, v in ask.items() if k != "orientation_deg"} if isinstance(ask, dict) else ask), orientation
+    if orientation is not None:
+        raise ValueError(f"give the orientation once: {name}_orientation, or orientation_deg in {name}")
+    return {k: v for k, v in ask.items() if k != "orientation_deg"}, np.radians(three_numbers(ask["orientation_deg"], f"{name}.orientation_deg"))
 
 
 def _angles(o):
-    return None if o is None else np.asarray(o, float).reshape(3)
+    if o is None:
+        return None
+    given, o = np.asarray(o, dtype=object).ravel(), np.asarray(o, float).reshape(3)
+    if any(isinstance(x, (bool, np.bool_)) for x in given) or not np.isfinite(o).all():
+        raise ValueError(f"an orientation needs three angles in rad, not {o.tolist()}")
+    return o
 
 
 # ------------------------------------------------------------------------------------------------ still scenes

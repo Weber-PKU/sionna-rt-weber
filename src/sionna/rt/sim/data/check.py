@@ -325,7 +325,7 @@ def _gains(run: Run) -> dict:
     """gain_db [link, one value every GAIN_MS] of the run's own antennas; with the stored diffuse paths where they fit them."""
     panel, user = run.antennas()
     stored = 2 in run.passes and not any(diffuse_mismatch(s, panel, None) for s in run.stations.values())
-    channels = Channels(run, Antennas(panel, user.element()), grid(run.info["system"], "rbg"), None if stored else (1, 3), device=_device())
+    channels = Channels(run, Antennas(panel, user), grid(run.info["system"], "rbg"), None if stored else (1, 3), device=_device())
     every = max(1, round(GAIN_MS * 1000 / run.store.solve_us))
     times, row = run.times_ms[::every].tolist(), {l["id"]: k for k, l in enumerate(run.links)}
     out = np.full((len(run.links), len(times)), np.nan, np.float32)

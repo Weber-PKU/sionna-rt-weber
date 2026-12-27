@@ -49,8 +49,8 @@ The defaults are the settings we use ourselves. They were settled by measurement
 | `pass2.specular_suffixes` | true  |  | false | About a third of the diffuse power is missing: 1.5 dB in the median, up to 6 dB on single links. |
 | `pass3.max_depth` | 5  | 4 to 6 | below 3 | Paths that cross a pane and reflect afterwards are missing. |
 | `pass3.samples_per_src` | 2.56e+08 rays | 2.56e+08 | below 2.56e+08 | Fewer rays miss much more power and save little time. |
-| `foliage.db_per_m` | – dB/m | 0.9 to 1.8 |  | Measured trees differ by a factor of two, so results that hang on one tree are uncertain by several dB. |
-| `foliage.max_db` | 20 dB | 15 to 30 |  | Higher values cut links behind rows of trees that waves around the crowns would keep alive. |
+| `foliage.db_per_m` | – dB/m | 0.9 to 3 |  | Measured trees differ by a factor of two, so results that hang on one tree are uncertain by several dB. |
+| `foliage.max_db` | – dB | 15 to 30 |  | Higher values cut links behind rows of trees that waves around the crowns would keep alive. |
 | `buildings.storey_m` | 3 m | 2.8 to 4.5 |  | The floors of all buildings lie this far apart; 3 m in 3GPP TR 38.901. |
 | `diffraction_sampling_probability` | 0.5  | 0.5 | below 0.35 | Links in the shadow then miss up to twice as much of their power, and no time is saved. |
 <!-- end -->

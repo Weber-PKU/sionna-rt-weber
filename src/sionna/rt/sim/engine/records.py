@@ -71,7 +71,8 @@ def write_stations(job: Job, stage: Stage, passes: list[TracePass], out: Path) -
         {"name": s["name"], "position": s["position"], "orientation": s["orientation"],
          "azimuth_deg": math.degrees(s["orientation"][0]), "downtilt_deg": math.degrees(s["orientation"][1]),
          "panel": panel.to_dict(), "traced_ports": {p.name: p.ports.to_dict() for p in passes},
-         "traced_orientation": {p.name: p.orientation(s) for p in passes}} for s in stage.stations])
+         "traced_orientation": {p.name: p.orientation(s) for p in passes},
+         **{k: s[k] for k in ("site", "sector") if k in s}} for s in stage.stations])
 
 
 def write_objects(stage: Stage, out: Path, materials: bool = False) -> None:

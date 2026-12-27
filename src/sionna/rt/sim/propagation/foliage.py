@@ -16,10 +16,14 @@ Measured loss per metre of crown, for single trees and rows of street trees:
     1.6        1.3 / 1.1          pecan in leaf / bare                     Vogel and Goldhirsh, in the same handbook, Table 2-3
     3.5        1.7                a mature tree in leaf, 0.79 f^0.61       Benzair et al. 1991, in the same handbook, eq. 2-8
     6 - 7      1.3 (0.9 - 1.7)    a street, crowns as ellipses, to 28 m    arXiv 2412.17864, Table II
-    17 - 18    1.8 (1.1 - 2.5)    the same street                          the same
+    14 - 18    1.8 (1.1 - 2.5)    the same street                          the same
+    19.6       2.5 / 0.75         pecan in leaf / bare                     Goldhirsh and Vogel 1998, Table 2-3
+    28         2.9, 4.1           campus trees, at most 33 dB              Bas et al. 2018, 28 GHz foliage propagation channel measurements
+    37         1.9                a London plane in leaf                   P.833-10, Table 8
 
-Between 0.8 and 7 GHz the averages lie close together, so one value serves the band: 1.3 dB/m in leaf. Bare branches still take
-1.1 dB/m; P.833-10 says that leaves add about 20 % near 1 GHz, and a wood in England lost as much in winter as in summer at
+Between 0.8 and 7 GHz the averages lie close together, so one value serves the band: 1.3 dB/m in leaf. Above it the loss grows to 1.8
+at 15 and 2.7 at 28 GHz, with few trees behind it. Bare branches still take
+1.1 dB/m; above 7 GHz that is a guess, since single trees gave from 0.75 to 2; P.833-10 says that leaves add about 20 % near 1 GHz, and a wood in England lost as much in winter as in summer at
 3.6 GHz. The usual formulas for woods fit single crowns badly. For 6.6 m of crown at 3.5 GHz, P.833-10 eq. (4) (pine wood, slant
 path) gives about 11 dB and hardly less for one metre, and Weissberger's formula gives 4 dB; this model gives 8.6 dB.
 
@@ -35,9 +39,16 @@ from pathlib import Path
 import numpy as np
 
 DB_PER_M = {"leaf": 1.3, "bare": 1.1}             # by season
-MAX_DB = 20.0
-BAND_HZ = (0.8e9, 7e9)                            # where DB_PER_M holds
+HIGHER = {"leaf": {7.0: 1.3, 15.0: 1.8, 28.0: 2.7}, "bare": {7.0: 1.1}}          # by season and GHz; between two over log f, beyond them the nearest
+MAX_DB, MAX_DB_HIGH = 20.0, 30.0                  # up to 10 GHz, and above, where 33 dB were measured behind trees
+BAND_HZ = {"leaf": (0.8e9, 28e9), "bare": (0.8e9, 7e9)}                         # where trees were measured; beyond, Job.risks() warns
 CHUNK = 30_000_000                                # segment-crown pairs per step
+
+
+def loss_per_metre(season: str, carrier_hz: float) -> float:
+    """dB per metre of crown."""
+    ghz, loss = zip(*sorted(HIGHER[season].items()))
+    return round(float(np.interp(np.log(carrier_hz / 1e9), np.log(ghz), loss)), 3)
 
 
 @dataclass
@@ -67,12 +78,11 @@ class Crowns:
         file, rate, limit = given.pop("crowns", None), given.pop("db_per_m", None), given.pop("max_db", None)
         if given:
             raise ValueError(f"foliage does not know {', '.join(given)}")
-        if rate is None and not BAND_HZ[0] <= job["system.carrier_hz"] <= BAND_HZ[1]:
-            raise ValueError(f"foliage.db_per_m must be given for {job['system.carrier_hz'] / 1e9:g} GHz: the default holds from "
-                             f"{BAND_HZ[0] / 1e9:g} to {BAND_HZ[1] / 1e9:g} GHz")
+        carrier = job["system.carrier_hz"]
+        rate, limit = loss_per_metre(season, carrier) if rate is None else rate, (MAX_DB if carrier <= 10e9 else MAX_DB_HIGH) if limit is None else limit
         path, source = _crowns_of_job(job, file)
         center, radii = read_crowns(path)
-        return cls(center, radii, DB_PER_M[season] if rate is None else float(rate), MAX_DB if limit is None else float(limit), season, source)
+        return cls(center, radii, float(rate), float(limit), season, source)
 
     @classmethod
     def of_run(cls, folder) -> "Crowns":

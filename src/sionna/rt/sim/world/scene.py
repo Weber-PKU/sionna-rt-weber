@@ -58,8 +58,11 @@ def load_scene(spec: dict | None = None, *, library_version: int = fields.defaul
     own_materials = bool(spec.get("file"))
     file = xml or (_named_scene(rt, spec["file"]) if own_materials else scene_file(spec, site, root))
     scene = rt.load_scene(str(file), merge_shapes=True)
+    entry_of = {} if own_materials else bind_materials(scene, load_library(library_version), scattering=scattering, carrier_hz=frequency_hz)
+    if entry_of:                                          # the file's stand-ins for ours are materials of the standard, which Sionna refuses beyond their range
+        scene.remove([name for name, material in scene.radio_materials.items() if not material.is_used])
     scene.frequency = frequency_hz
-    return scene, {} if own_materials else bind_materials(scene, load_library(library_version), scattering=scattering)
+    return scene, entry_of
 
 
 def _named_scene(rt, name: str) -> str:
